@@ -40,3 +40,6 @@ native/bin/
 .vscode/
 Thumbs.db
 Desktop.ini
+
+# Small frame-coded clips used by the browser tests
+!test/fixtures/video/*

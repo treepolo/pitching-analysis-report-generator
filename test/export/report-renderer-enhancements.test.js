@@ -77,7 +77,6 @@ test('rendered annotated report contains all requested reader enhancements toget
 
 test('rendered report uses the fixed extended clock and mode-aware rate transition runtime', () => {
   const html = annotatedReportHtml();
-  assert.match(html, /const targetFrame = frameIndexForTime\(nextTime\)/u);
   assert.match(html, /const readyToPresent = videos\.every\(\(video\) => !video\?\.seeking\)/u);
   assert.match(html, /if \(!wasManual\) startManual\(\)/u);
   assert.match(html, /if \(!wasManual\) startSharedManual\(\)/u);

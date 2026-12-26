@@ -15,28 +15,6 @@ test('canonical native frame-player runtime compiles as standalone browser JavaS
   assert.doesNotThrow(() => new vm.Script(runtime));
 });
 
-test('single-player extended clock presents discrete target frames instead of seeking every animation tick', () => {
-  assert.doesNotMatch(runtime, /Math\.abs\(displayed - nextTime\) > 0\.0005/u);
-  assert.match(runtime, /const targetFrame = frameIndexForTime\(nextTime\)/u);
-  assert.match(runtime, /const displayedFrame = frameIndexForTime\(Number\.isFinite\(displayed\) \? displayed : 0\)/u);
-  assert.match(runtime, /if \(!video\.seeking && displayedFrame !== targetFrame\)/u);
-  assert.match(runtime, /video\.currentTime = frameTime\(targetFrame\)/u);
-});
-
-test('single-player replay completes its rewind before claiming the playback operation', () => {
-  const playStart = runtime.indexOf('const play = async ({ fromRateTransition = false } = {}) => {');
-  const toggleStart = runtime.indexOf('const togglePlayback = () => {', playStart);
-  assert.ok(playStart >= 0 && toggleStart > playStart);
-  const playSource = runtime.slice(playStart, toggleStart);
-  const rewindIndex = playSource.indexOf('if (runtime.index >= count - 1)');
-  const operationIndex = playSource.indexOf('const operation = runtime.operationSerial;');
-  assert.ok(rewindIndex >= 0);
-  assert.ok(operationIndex > rewindIndex);
-  assert.match(playSource, /const ready = await seekExact\(segmentStartIndex\(\), false\); if \(!ready \|\| runtime\.index >= count - 1\) return;/u);
-  assert.doesNotMatch(playSource, /operation !== runtime\.operationSerial \|\| !ready/u);
-  assert.match(playSource, /const operation = runtime\.operationSerial;\s*stopOtherNativeFramePlayers\(sharedBlockForSide\)/u);
-});
-
 test('single-player owns one native play request while pending and keeps pause immediately cancellable', () => {
   const playStart = runtime.indexOf('const play = async ({ fromRateTransition = false } = {}) => {');
   const toggleStart = runtime.indexOf('const togglePlayback = () => {', playStart);

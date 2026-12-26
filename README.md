@@ -17,6 +17,8 @@ npm start
 npm test
 ```
 
+`npm test` 會開啟隱藏的 Electron 視窗實際操作播放器。Linux 沒有桌面時請用 `xvfb-run npm test`，否則播放器測試會被跳過。
+
 ## 本機資料邊界
 
 專案資料在 `projects/`，生成輸出在 `output/`，暫存資料在 `.tmp/`。真實媒體、生成報告、壓縮檔與本機秘密不進 Git；`測試輸出/` 已列入忽略規則。

@@ -68,59 +68,10 @@ function annotationReaderScript(records) {
 (() => {
   const payload = ${payload};
   const players = [...document.querySelectorAll('figure.report-video')];
-  const frameTimesCache = new WeakMap();
-  const presentedTimes = new WeakMap();
 
-  function frameTimes(side) {
-    if (frameTimesCache.has(side)) return frameTimesCache.get(side);
-    let values = [];
-    try {
-      const parsed = JSON.parse(side.dataset.frameTimes || '[]');
-      if (Array.isArray(parsed)) values = parsed.map((value) => Number.isFinite(Number(value)) ? Number(value) : null);
-    } catch {}
-    frameTimesCache.set(side, values);
-    return values;
-  }
-
-  function trackPresentedTime(video) {
-    if (typeof video.requestVideoFrameCallback !== 'function') return;
-    const onFrame = (_now, metadata) => {
-      const mediaTime = Number(metadata?.mediaTime);
-      if (Number.isFinite(mediaTime)) presentedTimes.set(video, Math.max(0, mediaTime));
-      video.requestVideoFrameCallback(onFrame);
-    };
-    video.requestVideoFrameCallback(onFrame);
-  }
-
-  function displayedMediaTime(video) {
-    const presented = Number(presentedTimes.get(video));
-    if (Number.isFinite(presented)) return Math.max(0, presented);
-    return Math.max(0, Number(video.currentTime) || 0);
-  }
-
+  // The overlay must match the picture on screen, not the playback clock.
   function currentFrame(side) {
-    const video = side.querySelector('[data-player-video]');
-    if (!video) return 0;
-    const currentTime = displayedMediaTime(video);
-    const times = frameTimes(side);
-    if (times.length > 0 && times.every((time) => Number.isFinite(time))) {
-      let low = 0;
-      let high = times.length - 1;
-      let result = 0;
-      while (low <= high) {
-        const mid = (low + high) >> 1;
-        const time = times[mid];
-        if (time <= currentTime + 0.000001) {
-          result = mid;
-          low = mid + 1;
-        } else high = mid - 1;
-      }
-      return result;
-    }
-    const fps = Number(side.dataset.frameFps) > 0 ? Number(side.dataset.frameFps) : 30;
-    const count = Number(side.dataset.frameCount);
-    const frame = Math.max(0, Math.round(currentTime * fps));
-    return Number.isInteger(count) && count > 0 ? Math.min(count - 1, frame) : frame;
+    return side.__nativeFramePlayerActions?.visibleFrame?.() ?? 0;
   }
 
   function actualVideoRect(surface, video) {
@@ -207,19 +158,26 @@ function annotationReaderScript(records) {
       overlay.setAttribute('aria-hidden', 'true');
       surface.append(overlay);
       addControls(side, annotations);
-      trackPresentedTime(video);
-      mounted.push({ side, surface, video, overlay, annotations });
+      mounted.push({ side, surface, video, overlay, annotations, drawn: '' });
     }
   }
 
   function draw(entry) {
     const rect = actualVideoRect(entry.surface, entry.video);
     if (!rect) {
+      entry.drawn = '';
       entry.overlay.replaceChildren();
       return;
     }
-    entry.overlay.setAttribute('viewBox', '0 0 ' + Math.max(1, rect.surfaceRect.width) + ' ' + Math.max(1, rect.surfaceRect.height));
     const frame = currentFrame(entry.side);
+    const { view, tracks } = entry.annotations;
+    const drawing = [
+      frame, rect.left, rect.top, rect.width, rect.height, rect.surfaceRect.width, rect.surfaceRect.height,
+      view.showPoints, view.showLines, ...tracks.map((track) => track.visible),
+    ].join();
+    if (drawing === entry.drawn) return;
+    entry.drawn = drawing;
+    entry.overlay.setAttribute('viewBox', '0 0 ' + Math.max(1, rect.surfaceRect.width) + ' ' + Math.max(1, rect.surfaceRect.height));
     const nodes = [];
     for (const track of entry.annotations.tracks) {
       if (!track.visible) continue;

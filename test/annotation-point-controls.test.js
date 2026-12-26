@@ -34,7 +34,6 @@ test('visual point hit testing and highlights use the presented side frame', () 
   assert.ok(currentStart >= 0 && modeStart > currentStart);
   const current = source.slice(currentStart, modeStart);
   assert.match(current, /sideFrameIndexFromVideo\(card, side\)/u);
-  assert.match(current, /video\?\.currentTime/u);
   assert.doesNotMatch(current, /playhead\.currentFrame/u);
   assert.match(source, /const frame = currentFrame\(context\.card, context\.side\)/u);
 });

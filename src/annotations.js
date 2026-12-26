@@ -94,13 +94,7 @@
   }
 
   function currentFrame(card, side) {
-    try {
-      if (typeof sideFrameIndexFromVideo === 'function') return Math.max(0, sideFrameIndexFromVideo(card, side));
-    } catch {}
-    const sideElement = card.querySelector(`[data-inline-side="${side}"]`);
-    const video = sideElement?.querySelector('[data-inline-video]');
-    const fps = Number(framePlayerRuntimeForCard?.(card)?.caches?.[side]?.fps) || 30;
-    return Math.max(0, Math.round((Number(video?.currentTime) || 0) * fps));
+    return sideFrameIndexFromVideo(card, side);
   }
 
   function registrationNavigationBusy(card, side) {

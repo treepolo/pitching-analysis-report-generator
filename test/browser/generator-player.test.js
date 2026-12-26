@@ -1,0 +1,135 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const test = require('node:test');
+const { createProject, createTestTemp, skip, startElectron, track } = require('./harness');
+
+let root;
+let electron;
+let page;
+let projects;
+
+const single = (settings = {}) => ([mediaAssetId]) => [{
+  id: 'video', type: 'singleVideo', label: 'Video', mediaAssetId, segmentUnit: 'frames', ...settings,
+}];
+
+// Turns a project back into what the generator stored before it read frame rates.
+async function forgetFrameTiming({ store, project }) {
+  const file = path.join(store.projectDirectory(project.id), 'project.json');
+  const stored = JSON.parse(await fs.readFile(file, 'utf8'));
+  for (const asset of stored.media) {
+    asset.metadata.fps = null;
+    asset.metadata.frameTiming = 'unknown';
+    delete asset.metadata.frameCount;
+    delete asset.metadata.frameTimes;
+  }
+  await fs.writeFile(file, JSON.stringify(stored));
+}
+
+test.before(async () => {
+  if (skip) return;
+  root = await createTestTemp('browser-generator-');
+  const old240 = await createProject(root, ['cfr-240.mp4'], single({ annotations: track([1, 2, 3, 10]), segment: { in: 0, out: 14 } }));
+  await forgetFrameTiming(old240);
+  projects = {
+    slow: (await createProject(root, ['cfr-30.mp4'], single())).project.id,
+    fast: (await createProject(root, ['cfr-240.mp4'], single())).project.id,
+    unknown: (await createProject(root, ['unknown-timing.webm'], single())).project.id,
+    old240: old240.project.id,
+  };
+  electron = await startElectron(root, { PITCHING_PROJECT_ROOT: root });
+  page = await electron.openGenerator();
+  // The generator reopens the latest project by itself when it starts.
+  await page.run(() => until(() => state.activeProject && document.querySelector('[data-frame-player]'), 'the generator to start'));
+});
+test.after(async () => {
+  await electron?.stop();
+  if (root) await fs.rm(root, { recursive: true, force: true, maxRetries: 10 });
+});
+
+// Installed in the generator page: opens a project and drives its first video.
+async function openInGenerator(projectId) {
+  await openProject(projectId);
+  const card = document.querySelector('[data-frame-player]');
+  const runtime = framePlayerRuntimeForCard(card);
+  globalThis.generator = {
+    card,
+    video: card.querySelector('[data-inline-video]'),
+    settled: async () => {
+      await until(() => ['ready', 'paused'].includes(runtime.lifecycle) && runtime.exactSeek === null
+        && !generator.video.seeking, 'the generator player to settle');
+      await sleep(70);
+    },
+    click: (action) => card.querySelector(`[data-frame-action="${action}"]`).click(),
+    state: () => ({
+      label: Number(card.querySelector('[data-frame-current], [data-frame-position]').textContent.match(/\d+/u)[0]) - 1,
+      picture: pictureOf(generator.video),
+    }),
+  };
+  await generator.settled();
+  return { total: framePlayerFrameCount(blockForEditorCard(card).block, runtime, card), status: card.textContent };
+}
+
+for (const [name, count, rate] of [['slow', 75, '30 fps'], ['fast', 240, '240 fps']]) {
+  test(`generator: every step shows the numbered picture (${rate})`, { skip }, async () => {
+    const opened = await page.run(openInGenerator, projects[name]);
+    assert.equal(opened.total, count);
+    assert.ok(opened.status.includes(rate), 'the detected frame rate is shown');
+    const seen = await page.run(async () => {
+      const states = [];
+      for (let step = 0; step < 20; step += 1) {
+        generator.click('next');
+        await generator.settled();
+        states.push(generator.state());
+      }
+      return states;
+    });
+    assert.deepEqual(seen, Array.from({ length: 20 }, (_, index) => ({ label: index + 1, picture: index + 1 })));
+  });
+}
+
+test('generator: a point clicked after pausing is stored on the picture it was clicked on', { skip }, async () => {
+  await page.run(openInGenerator, projects.fast);
+  const rounds = await page.run(async () => {
+    const { card, video } = generator;
+    const surface = card.querySelector('[data-frame-surface]');
+    card.querySelector('[data-annotation-action="toggle-edit"]').click();
+    const results = [];
+    for (let round = 0; round < 4; round += 1) {
+      generator.click('toggle');
+      await sleep(90 + round * 37);
+      generator.click('toggle');
+      await sleep(120);
+      const picture = pictureOf(video);
+      const box = video.getBoundingClientRect();
+      const pointer = { bubbles: true, button: 0, pointerId: 1, isPrimary: true, clientX: box.left + box.width / 2, clientY: box.top + box.height * 0.8 };
+      const known = new Set((blockForEditorCard(card).block.annotations?.tracks[0]?.points || []).map((point) => point.frame));
+      for (const type of ['pointermove', 'pointerdown', 'pointerup']) surface.dispatchEvent(new PointerEvent(type, pointer));
+      surface.dispatchEvent(new MouseEvent('click', pointer));
+      await sleep(60);
+      await generator.settled();
+      const added = blockForEditorCard(card).block.annotations.tracks[0].points.map((point) => point.frame).filter((frame) => !known.has(frame));
+      results.push({ picture, added, next: generator.state() });
+    }
+    return results;
+  });
+  for (const { picture, added, next } of rounds) {
+    assert.deepEqual(added, [picture]);
+    assert.deepEqual(next, { label: picture + 1, picture: picture + 1 });
+  }
+});
+
+test('generator: opening an old project keeps each point on the picture it was clicked on', { skip }, async () => {
+  await page.run(openInGenerator, projects.old240);
+  const block = await page.run(() => JSON.parse(JSON.stringify(state.activeProject.sections[0].blocks[0])));
+  // Pictures the previous generator really showed for numbers 1, 2, 3 and 10.
+  assert.deepEqual(block.annotations.tracks[0].points.map((point) => point.frame), [7, 15, 24, 79]);
+  assert.deepEqual(block.segment, { in: 0, out: 119 });
+});
+
+test('generator: an unreadable frame rate is reported instead of assumed silently', { skip }, async () => {
+  const opened = await page.run(openInGenerator, projects.unknown);
+  assert.match(opened.status, /讀不到影格率，以 30 fps 估算/u);
+});

@@ -137,6 +137,7 @@ function createRuntime({
     inlineSideElementForCard: () => null,
     hideFramePlayerPlaceholder() {},
     syncFramePlayerProgress() {},
+    showPresentedFrame() {},
     enforceInlinePlaybackBounds() {},
     seekFramePlayerIndex: async () => true,
     playFramePlayer: async () => true,

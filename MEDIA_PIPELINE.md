@@ -14,6 +14,7 @@
 1. Select：使用者選擇檔案，先檢查權限、大小、extension 與 project boundary。
 2. Preserve：建立 original source reference；不得覆寫來源。
 3. Inspect：讀取 media kind、display name、duration、resolution、container、codec、FPS/frame timing、CFR/VFR hints。
+   - 影格率、總幀數與不固定影格的每幀時間由 `src/media/video-timing.js` 直接讀 MP4／MOV 索引取得，不需要 FFmpeg；讀不到時 `fps` 為 null、`frameTiming` 為 `unknown`，介面必須明示以 30 fps 估算。
 4. Classify：判定 direct playable、needs normalization、unsupported 或 unknown。
 5. Normalize：必要時在 project-local normalized area 產生 copy，保留 original。
 6. Verify：重新讀取 normalized copy metadata 與可播放性。

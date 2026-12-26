@@ -1,5 +1,7 @@
 'use strict';
 
+const { factorySource: frameClockSource } = require('../frame-clock');
+
 /**
  * Standalone native-video frame-player runtime.
  *
@@ -12,6 +14,7 @@
 function renderNativeFramePlayerScript() {
   return `
   (() => {
+    const { createDualFrameMap, createFrameClock, trackPresentedFrame } = (${frameClockSource})();
     const RATE_MIN = 1 / 64;
     const RATE_MAX = 64;
     const RATE_DEFAULT = 1;
@@ -67,7 +70,7 @@ function renderNativeFramePlayerScript() {
     const frameTimesFor = (side) => {
       try {
         const parsed = JSON.parse(side.dataset.frameTimes || '[]');
-        return Array.isArray(parsed) ? parsed.map((value) => (Number.isFinite(Number(value)) ? Number(value) : null)) : [];
+        return Array.isArray(parsed) ? parsed : [];
       } catch {
         return [];
       }
@@ -132,12 +135,16 @@ function renderNativeFramePlayerScript() {
       const sharedBlockForSide = side.closest('[data-native-frame-player-block]');
       const isSharedSide = () => Boolean(sharedBlockForSide?.querySelector('[data-frame-shared-controls]'));
       const frameTimes = frameTimesFor(side);
-      const declaredFrameCount = Math.max(0, Math.floor(numberValue(side.dataset.frameCount, 0)));
-      const fps = Math.max(0.001, numberValue(side.dataset.frameFps, 30));
-      const configuredStartFrame = Math.max(0, Math.round(numberValue(side.dataset.segmentIn, 0)));
-      const configuredEndFrame = Math.max(0, Math.round(numberValue(side.dataset.segmentOut, 0)));
+      const segment = { in: numberValue(side.dataset.segmentIn, 0), out: numberValue(side.dataset.segmentOut, 0) };
+      const createClock = () => createFrameClock({
+        fps: side.dataset.frameFps,
+        frameCount: side.dataset.frameCount,
+        frameTimes,
+        duration: video.duration,
+      });
+      let clock = createClock();
       const runtime = {
-        count: declaredFrameCount || frameTimes.length,
+        count: clock.count,
         index: 0,
         rate: RATE_DEFAULT,
         ratePreview: null,
@@ -161,6 +168,7 @@ function renderNativeFramePlayerScript() {
         dragFrame: null,
         rateTransition: false,
         loopTransition: false,
+        settling: false,
         loaded: false,
         metadataInitialized: false,
         firstFrameReady: false,
@@ -177,36 +185,9 @@ function renderNativeFramePlayerScript() {
         sideStatus.textContent = message;
         sideStatus.dataset.state = stateName;
       };
-      const duration = () => (Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0);
-      const frameCount = () => {
-        if (runtime.count > 0) return runtime.count;
-        const total = duration();
-        return total > 0 ? Math.max(1, Math.ceil(total * fps)) : 0;
-      };
-      const frameTime = (index) => {
-        const count = frameCount();
-        if (count <= 0) return configuredStartFrame / fps;
-        const bounded = clamp(Math.round(index), 0, count - 1);
-        const indexed = Number(frameTimes[bounded]);
-        const candidate = Number.isFinite(indexed) ? indexed : (bounded / fps);
-        return clamp(candidate, 0, Math.max(0, duration() - 0.0001));
-      };
-      const segmentBounds = () => {
-        const mediaDuration = duration();
-        const start = frameTime(configuredStartFrame);
-        const end = configuredEndFrame > 0
-          ? (frameCount() > 0 && configuredEndFrame + 1 >= frameCount()
-            ? mediaDuration
-            : frameTime(configuredEndFrame + 1))
-          : (mediaDuration > 0 ? mediaDuration : null);
-        return { start, end };
-      };
-      const frameIndexForTime = (time) => {
-        const count = frameCount();
-        if (count <= 0) return 0;
-        return clamp(Math.round(Math.max(0, numberValue(time, 0)) * fps), 0, count - 1);
-      };
-      const segmentStartIndex = () => clamp(configuredStartFrame, 0, Math.max(0, frameCount() - 1));
+      const frameCount = () => clock.count;
+      const segmentBounds = () => clock.segmentBounds(segment);
+      const segmentStartIndex = () => segmentBounds().startFrame;
       const nativeRate = (rate) => {
         try {
           video.playbackRate = rate;
@@ -262,7 +243,7 @@ function renderNativeFramePlayerScript() {
         const sourceTime = runtime.manual && Number.isFinite(runtime.manualTime)
           ? runtime.manualTime
           : numberValue(time, 0);
-        runtime.index = frameIndexForTime(sourceTime);
+        runtime.index = clock.indexAt(sourceTime);
         updateControls();
       };
       const hidePlaceholder = () => {
@@ -379,17 +360,18 @@ function renderNativeFramePlayerScript() {
           try { video.currentTime = targetTime; } catch { void finish(false); }
         });
       };
-      const seekExact = async (targetIndex, announce = true) => {
+      const seekExact = async (targetIndex, announce = true, time = null) => {
         if (runtime.manualFrame !== null) {
           if (typeof window.cancelAnimationFrame === 'function') window.cancelAnimationFrame(runtime.manualFrame);
           else clearTimeout(runtime.manualFrame);
           runtime.manualFrame = null;
         }
         runtime.dragTarget = null;
-        const count = frameCount();
-        if (count <= 0) return false;
-        const target = clamp(Math.round(targetIndex), 0, count - 1);
+        if (frameCount() <= 0) return false;
+        const bounds = segmentBounds();
+        const target = clamp(Math.round(targetIndex), bounds.startFrame, bounds.endFrame);
         const previousIndex = runtime.index;
+        runtime.settling = false;
         const serial = ++runtime.seekSerial;
         const operation = ++runtime.operationSerial;
         runtime.playOperation = null;
@@ -401,9 +383,8 @@ function renderNativeFramePlayerScript() {
         video.pause();
         updateControls();
         if (announce) setStatus('正在定位第 ' + (target + 1) + ' 幀…', 'pending');
-        const bounds = segmentBounds();
-        const targetTime = clamp(frameTime(target), bounds.start, bounds.end ?? Math.max(bounds.start, duration()));
-        const tolerance = Math.max(0.02, (0.5 / fps) + 0.01);
+        const targetTime = time ?? clock.seekTime(target);
+        const tolerance = Math.max(0.02, (0.5 / clock.fps) + 0.01);
         const result = await seekVideoExact(targetTime, serial, tolerance);
         if (runtime.exactSeek === serial) runtime.exactSeek = null;
         if (operation !== runtime.operationSerial || serial !== runtime.seekSerial || !side.isConnected) return false;
@@ -420,15 +401,18 @@ function renderNativeFramePlayerScript() {
         return false;
       };
       const seekApproximate = (targetIndex) => {
-        const count = frameCount();
-        if (count <= 0) return;
-        const target = clamp(Math.round(targetIndex), 0, count - 1);
+        if (frameCount() <= 0) return;
+        const bounds = segmentBounds();
+        const target = clamp(Math.round(targetIndex), bounds.startFrame, bounds.endFrame);
+        runtime.settling = false;
+        // The user now owns the position: nothing pending may resume playback.
+        runtime.operationSerial += 1;
+        runtime.playOperation = null;
         runtime.index = target;
         runtime.playing = false;
         cancelManual();
         video.pause();
-        const bounds = segmentBounds();
-        const targetTime = clamp(frameTime(target), bounds.start, bounds.end ?? Math.max(bounds.start, duration()));
+        const targetTime = clock.seekTime(target);
         try {
           if (video.seeking || typeof video.fastSeek !== 'function') video.currentTime = targetTime;
           else video.fastSeek(targetTime);
@@ -448,7 +432,15 @@ function renderNativeFramePlayerScript() {
           ? window.requestAnimationFrame(callback)
           : setTimeout(callback, 0);
       };
+      // The last picture can reach the screen just after playback was paused,
+      // so the label keeps following it until the next seek or play.
+      const showPresentedFrame = () => {
+        if (!runtime.loaded || isSharedSide()) return;
+        runtime.settling = true;
+        runtime.index = presented.settledFrame(clock);
+      };
       const stop = (message = null) => {
+        const wasMoving = !video.paused && runtime.exactSeek === null;
         runtime.operationSerial += 1;
         runtime.playOperation = null;
         runtime.playing = false;
@@ -465,6 +457,7 @@ function renderNativeFramePlayerScript() {
         runtime.dragTarget = null;
         cancelPendingSeek();
         video.pause();
+        if (wasMoving) showPresentedFrame();
         updateControls();
         if (message) setStatus(message, 'loaded');
       };
@@ -476,7 +469,7 @@ function renderNativeFramePlayerScript() {
         runtime.playing = true;
         runtime.lifecycle = 'playing';
         const bounds = segmentBounds();
-        const indexedTime = frameTime(runtime.index);
+        const indexedTime = clock.seekTime(runtime.index);
         const displayedTime = Number(video.currentTime);
         runtime.manualTime = Number.isFinite(displayedTime) && !video.seeking
           && Math.abs(displayedTime - indexedTime) <= 0.25
@@ -511,7 +504,7 @@ function renderNativeFramePlayerScript() {
               runtime.manual = false;
               runtime.playing = false;
               runtime.lifecycle = 'paused';
-              video.currentTime = currentBounds.end;
+              video.currentTime = currentBounds.endSeek;
               video.pause();
               updateControls();
               setStatus('已到達區段終點。', 'loaded');
@@ -519,10 +512,10 @@ function renderNativeFramePlayerScript() {
             }
           }
           runtime.manualTime = nextTime;
-          const targetFrame = frameIndexForTime(nextTime);
-          const displayedFrame = frameIndexForTime(Number.isFinite(displayed) ? displayed : 0);
+          const targetFrame = clock.indexAt(nextTime);
+          const displayedFrame = clock.indexAt(displayed);
           if (!video.seeking && displayedFrame !== targetFrame) {
-            try { video.currentTime = frameTime(targetFrame); } catch {
+            try { video.currentTime = clock.seekTime(targetFrame); } catch {
               runtime.manual = false;
               runtime.playing = false;
               runtime.lifecycle = 'error';
@@ -546,10 +539,12 @@ function renderNativeFramePlayerScript() {
           || (!fromRateTransition && runtime.lifecycle === 'loading') || runtime.exactSeek !== null
           || runtime.playOperation !== null
           || (runtime.rateTransition && !fromRateTransition)) { setStatus('影片正在準備，請稍候。', 'pending'); return; }
-        if (runtime.index >= count - 1) { const ready = await seekExact(segmentStartIndex(), false); if (!ready || runtime.index >= count - 1) return; }
+        const { startFrame, endFrame } = segmentBounds();
+        if (runtime.index >= endFrame) { const ready = await seekExact(startFrame, false); if (!ready || startFrame >= endFrame) return; }
         const operation = runtime.operationSerial;
         stopOtherNativeFramePlayers(sharedBlockForSide);
         const rate = clampRate(runtime.rate);
+        runtime.settling = false;
         runtime.playOperation = operation;
         updateControls();
         if (!nativeRate(rate)) { if (runtime.playOperation === operation) runtime.playOperation = null; if (operation === runtime.operationSerial) startManual(); return; }
@@ -718,12 +713,12 @@ function renderNativeFramePlayerScript() {
         runtime.loopTransition = true;
         try {
           video.pause();
-          video.currentTime = bounds.start;
+          video.currentTime = bounds.startSeek;
           if (video.seeking) {
             await new Promise((resolve) => video.addEventListener('seeked', resolve, { once: true }));
           }
           if (operation !== runtime.operationSerial || !side.isConnected) return;
-          syncProgress(bounds.start);
+          syncProgress(bounds.startSeek);
           if (shouldResume) {
             await video.play();
             if (operation !== runtime.operationSerial || !side.isConnected) return;
@@ -812,7 +807,8 @@ function renderNativeFramePlayerScript() {
       const initializeVideo = () => {
         if (runtime.metadataInitialized || video.readyState < 1) return;
         runtime.metadataInitialized = true;
-        runtime.count = runtime.count || frameTimes.length || Math.max(1, Math.ceil(duration() * fps));
+        clock = createClock();
+        runtime.count = clock.count;
         runtime.loaded = true;
         runtime.lifecycle = 'loading';
         updateControls();
@@ -841,28 +837,41 @@ function renderNativeFramePlayerScript() {
           updateControls();
         }
       });
-      video.addEventListener('timeupdate', () => {
-        if (isSharedSide()) { hidePlaceholder(); return; }
-        hidePlaceholder();
+      const enforceSegment = (reachedEnd = false) => {
         const bounds = segmentBounds();
         if (Number.isFinite(video.currentTime) && video.currentTime < bounds.start - 0.01) {
-          video.currentTime = bounds.start;
-        } else if (bounds.end !== null && video.currentTime >= bounds.end - 0.005) {
+          video.currentTime = bounds.startSeek;
+        } else if (reachedEnd || (bounds.end !== null && video.currentTime >= bounds.end - 0.005)) {
           if (loopInput?.checked) {
             if (isIOSWebKit && !runtime.manual) void rewindIOSLoop(bounds);
             else {
-              video.currentTime = bounds.start;
+              video.currentTime = bounds.startSeek;
               if (!video.paused && !runtime.manual) void video.play().catch(() => {});
             }
           } else if (!runtime.manual) {
-            video.currentTime = bounds.end;
+            video.currentTime = bounds.endSeek;
             video.pause();
             runtime.playing = false;
             runtime.lifecycle = 'paused';
             setStatus('已到達區段終點。', 'loaded');
           }
         }
-        syncProgress();
+      };
+      const presented = trackPresentedFrame(video, () => {
+        if (!runtime.loaded || runtime.manual || runtime.exactSeek !== null || runtime.dragActive || video.seeking) return;
+        if (isSharedSide()) { side.__nativeFramePlayerActions?.onPresentedFrame?.(); return; }
+        // timeupdate is too coarse to stop on the last frame of a segment.
+        if (!video.paused) {
+          if (segment.out > 0 && presented.presentedFrame(clock) >= segmentBounds().endFrame) enforceSegment(true);
+          return;
+        }
+        if (runtime.settling) { showPresentedFrame(); updateControls(); }
+      });
+      video.addEventListener('timeupdate', () => {
+        hidePlaceholder();
+        if (isSharedSide()) return;
+        enforceSegment();
+        if (!video.paused || runtime.manual) syncProgress();
       });
       video.addEventListener('seeked', () => { if (isSharedSide()) return; hidePlaceholder(); syncProgress(); });
       video.addEventListener('pause', () => {
@@ -870,6 +879,7 @@ function renderNativeFramePlayerScript() {
         if (!runtime.loopTransition && !runtime.rateGestureActive && !runtime.manual && runtime.exactSeek === null && runtime.lifecycle !== 'ended') {
           runtime.playing = false;
           if (runtime.lifecycle === 'playing') runtime.lifecycle = 'paused';
+          if (!video.seeking) showPresentedFrame();
           updateControls();
         }
       });
@@ -879,7 +889,7 @@ function renderNativeFramePlayerScript() {
         if (loopInput?.checked) {
           if (isIOSWebKit && !runtime.manual) void rewindIOSLoop(bounds);
           else {
-            video.currentTime = bounds.start;
+            video.currentTime = bounds.startSeek;
             void video.play().catch(() => {});
           }
           return;
@@ -900,16 +910,25 @@ function renderNativeFramePlayerScript() {
       side.__nativeFramePlayerActions = {
         step: (direction) => step(direction),
         toggle: () => togglePlayback(),
-        seek: (index) => seekExact(index, false),
+        seek: (index, time = null) => seekExact(index, false, time),
         play: () => play(),
         stop: (message) => stop(message),
+        // The frame the controls refer to: the seek target while positioning,
+        // otherwise the picture on screen.
+        currentFrame: () => (video.paused || runtime.exactSeek !== null
+          ? runtime.index
+          : presented.presentedFrame(clock)),
+        visibleFrame: () => presented.visibleFrame(clock),
+        allowedRange: () => clock.frameRange(segment),
+        clock: () => clock,
+        segment,
         applyRate: (value, options) => applyRate(value, options),
         supportsNativeRate: (value) => nativeRate(value),
         setSharedManual: (enabled) => { runtime.manual = Boolean(enabled); },
-        setFrame: (index) => {
+        setFrame: (index, time = null) => {
           const bounded = clamp(Math.round(index), 0, Math.max(0, frameCount() - 1));
           runtime.index = bounded;
-          try { video.currentTime = frameTime(bounded); } catch {}
+          try { video.currentTime = time ?? clock.seekTime(bounded); } catch {}
           updateControls();
         },
         markReady: (ready = true) => {
@@ -949,50 +968,25 @@ function renderNativeFramePlayerScript() {
       const resetRate = controls?.querySelector('[data-frame-action="reset-rate"]');
       const loopInput = controls?.querySelector('[data-frame-loop], [data-frame-common-loop]');
       const status = controls?.querySelector('[data-frame-player-status]');
-      const state = { index: 0, count: 0, playing: false, rate: RATE_DEFAULT, ratePreview: null, rateCommitSerial: 0, rateGestureActive: false, rateGestureResume: false, rateGestureSettled: null, sync: null, initialized: false, initializing: false, loopTransition: false, rateTransition: false, manual: false, manualTime: null, manualTimestamp: null, manualCancel: null, manualSerial: 0, operationSerial: 0, rateSerial: 0 };
+      const state = { index: 0, count: 0, playing: false, rate: RATE_DEFAULT, ratePreview: null, rateCommitSerial: 0, rateGestureActive: false, rateGestureResume: false, rateGestureSettled: null, sync: null, initialized: false, initializing: false, loopTransition: false, rateTransition: false, settling: false, manual: false, manualTime: null, manualTimestamp: null, manualCancel: null, manualSerial: 0, operationSerial: 0, rateSerial: 0 };
       const sideStatuses = sides.map((side) => side.querySelector('[data-frame-side-status]'));
       const setStatus = (message, stateName = '') => { if (status) { status.textContent = message; status.dataset.state = stateName; } };
       const loopEnabled = () => block.dataset.commonLoopEnabled !== 'false' && (!loopInput || loopInput.checked !== false);
-      const configuredRange = (side, action) => {
-        const count = Math.max(0, Math.floor(numberValue(action.runtime.count, numberValue(side.dataset.frameCount, 0))));
-        if (count <= 0) return null;
-        const startValue = numberValue(side.dataset.segmentIn, 0);
-        const endValue = numberValue(side.dataset.segmentOut, 0);
-        const start = clamp(Math.round(Math.max(0, startValue)), 0, count - 1);
-        const end = Number.isFinite(endValue) && endValue > 0
-          ? Math.max(start, Math.min(count - 1, Math.round(endValue)))
-          : count - 1;
-        return { start, end, count, fps: Math.max(0.001, numberValue(side.dataset.frameFps, 30)) };
-      };
-      const currentSync = () => {
-        const left = numberValue(block.dataset.syncLeftFrame, 0);
-        const right = numberValue(block.dataset.syncRightFrame, 0);
-        return Number.isInteger(left) && Number.isInteger(right) ? { leftFrame: left, rightFrame: right } : null;
-      };
-      const mapping = () => {
-        const ranges = sides.map((side, i) => configuredRange(side, actions[i]));
-        if (ranges.some((range) => !range)) return { ranges, baseStarts: [0, 0], baseEnds: [-1, -1], starts: [0, 0], ends: [-1, -1], baseCount: 0, commonStart: 0, commonEnd: 0, count: 0, syncIndex: 0, validSync: false, sync: null };
-        const sync = currentSync();
-        const validSync = Boolean(sync && sync.leftFrame >= ranges[0].start && sync.leftFrame <= ranges[0].end && sync.rightFrame >= ranges[1].start && sync.rightFrame <= ranges[1].end);
-        const backward = validSync ? Math.max(0, Math.min(sync.leftFrame - ranges[0].start, sync.rightFrame - ranges[1].start)) : 0;
-        const forward = validSync ? Math.max(0, Math.min(ranges[0].end - sync.leftFrame, ranges[1].end - sync.rightFrame)) : Math.max(0, Math.min(ranges[0].end - ranges[0].start, ranges[1].end - ranges[1].start));
-        const baseStarts = validSync ? [sync.leftFrame - backward, sync.rightFrame - backward] : [ranges[0].start, ranges[1].start];
-        const baseEnds = validSync ? [sync.leftFrame + forward, sync.rightFrame + forward] : [baseStarts[0] + forward, baseStarts[1] + forward];
-        const baseCount = Math.max(0, backward + forward + 1);
-        const rawIn = numberValue(block.dataset.commonSegmentIn, 0);
-        const rawOut = numberValue(block.dataset.commonSegmentOut, 0);
-        const commonStart = baseCount > 0 && rawIn > 0 ? clamp(Math.round(rawIn), 0, baseCount - 1) : 0;
-        let commonEnd = baseCount > 0 && rawOut > 0 ? clamp(Math.round(rawOut), 0, baseCount - 1) : Math.max(0, baseCount - 1);
-        if (commonEnd < commonStart) commonEnd = commonStart;
-        const starts = [baseStarts[0] + commonStart, baseStarts[1] + commonStart];
-        const ends = [baseStarts[0] + commonEnd, baseStarts[1] + commonEnd];
-        const count = baseCount > 0 ? commonEnd - commonStart + 1 : 0;
-        const syncIndex = validSync && count > 0 ? clamp(backward - commonStart, 0, count - 1) : 0;
-        return { ranges, baseStarts, baseEnds, starts, ends, baseCount, commonStart, commonEnd, count, syncIndex, validSync, sync };
-      };
+      const mapping = () => createDualFrameMap({
+        clocks: actions.map((action) => action.clock()),
+        segments: actions.map((action) => action.segment),
+        sync: {
+          leftFrame: numberValue(block.dataset.syncLeftFrame, 0),
+          rightFrame: numberValue(block.dataset.syncRightFrame, 0),
+        },
+        common: {
+          in: numberValue(block.dataset.commonSegmentIn, 0),
+          out: numberValue(block.dataset.commonSegmentOut, 0),
+        },
+      });
       const update = () => {
         const map = mapping();
-        state.count = map.count; state.sync = map.validSync ? map.sync : null; state.index = clamp(state.index, 0, Math.max(0, state.count - 1));
+        state.count = map?.count ?? 0; state.sync = map?.sync ?? null; state.index = clamp(state.index, 0, Math.max(0, state.count - 1));
         const sideReady = actions.every((action) => action.runtime.loaded
           && action.runtime.firstFrameReady
           && ['ready', 'playing', 'paused', 'ended'].includes(action.runtime.lifecycle));
@@ -1019,34 +1013,39 @@ function renderNativeFramePlayerScript() {
         else { const timer = setTimeout(() => callback(clockNow()), 16); state.manualCancel = () => clearTimeout(timer); }
       };
       const startSharedManual = () => {
-        const map = mapping(); if (map.count <= 0) return false;
+        const map = mapping(); if (!map) return false;
         cancelSharedManual(); state.manual = true; state.playing = true; state.manualTime = state.index; state.manualTimestamp = null;
-        actions.forEach((action, i) => { action.stop(); action.setSharedManual?.(true); action.setFrame?.(map.starts[i] + state.index); });
+        actions.forEach((action, i) => { action.stop(); action.setSharedManual?.(true); action.setFrame?.(map.sideFrame(i, state.index), map.sideTime(i, state.index)); });
         const serial = ++state.manualSerial;
         const tick = (timestamp) => {
           if (serial !== state.manualSerial || !state.manual || !state.playing) { cancelSharedManual(); return; }
           const now = Number(timestamp); const current = Number.isFinite(now) ? now : clockNow(); const previousTimestamp = state.manualTimestamp;
           state.manualTimestamp = current;
           const elapsed = Number.isFinite(previousTimestamp) ? Math.min(0.1, Math.max(0, (current - previousTimestamp) / 1000)) : 0;
-          const fps = map.ranges[0]?.fps || 30;
-          let nextFrame = (Number.isFinite(state.manualTime) ? state.manualTime : state.index) + elapsed * clampRate(state.rate) * fps;
+          let nextFrame = (Number.isFinite(state.manualTime) ? state.manualTime : state.index) + elapsed * clampRate(state.rate) * map.fps;
           if (nextFrame >= map.count) {
             if (loopEnabled() && map.count > 0) nextFrame %= map.count;
-            else { state.index = Math.max(0, map.count - 1); actions.forEach((action, i) => action.setFrame?.(map.ends[i])); cancelSharedManual(); state.playing = false; actions.forEach((action) => action.stop()); setStatus('已到達最後一幀。', 'loaded'); update(); return; }
+            else { state.index = Math.max(0, map.count - 1); actions.forEach((action, i) => action.setFrame?.(map.ends[i], map.sideTime(i, state.index))); cancelSharedManual(); state.playing = false; actions.forEach((action) => action.stop()); setStatus('已到達最後一幀。', 'loaded'); update(); return; }
           }
           state.manualTime = nextFrame;
           const nextIndex = clamp(Math.floor(nextFrame), 0, map.count - 1);
           const readyToPresent = videos.every((video) => !video?.seeking);
           if (nextIndex !== state.index && readyToPresent) {
             state.index = nextIndex;
-            actions.forEach((action, i) => action.setFrame?.(map.starts[i] + state.index));
+            actions.forEach((action, i) => action.setFrame?.(map.sideFrame(i, state.index), map.sideTime(i, state.index)));
           }
           update();
           scheduleSharedManual(tick);
         };
         setStatus('播放中（使用擴充速度時鐘）。', 'loaded'); update(); scheduleSharedManual(tick); return true;
       };
+      // After playback the label follows the faster side's visible picture.
+      const showPresentedFrame = () => {
+        const map = mapping();
+        if (map) state.index = map.indexForFrame(map.leadSide, actions[map.leadSide].visibleFrame());
+      };
       const stop = (message = null) => {
+        const wasMoving = state.playing && !state.manual && !state.loopTransition;
         state.operationSerial += 1;
         state.rateCommitSerial += 1;
         state.ratePreview = null;
@@ -1057,6 +1056,8 @@ function renderNativeFramePlayerScript() {
         state.playing = false;
         state.rateTransition = false;
         actions.forEach((action) => action.stop());
+        state.settling = wasMoving;
+        if (wasMoving) showPresentedFrame();
         if (message) setStatus(message, 'loaded');
         update();
       };
@@ -1066,11 +1067,12 @@ function renderNativeFramePlayerScript() {
           update();
           return false;
         }
-        const map = mapping(); if (map.count <= 0) return false;
+        const map = mapping(); if (!map) return false;
         const bounded = clamp(Math.round(target), 0, map.count - 1); const operation = ++state.operationSerial;
+        state.settling = false;
         state.index = bounded; state.playing = false; state.rateTransition = false; cancelSharedManual(); actions.forEach((action) => action.stop()); update();
         if (announce) setStatus('正在定位第 ' + (bounded + 1) + ' 幀…', 'pending');
-        const results = await Promise.all(actions.map((action, i) => action.seek(map.starts[i] + bounded)));
+        const results = await Promise.all(actions.map((action, i) => action.seek(map.sideFrame(i, bounded), map.sideTime(i, bounded))));
         if (operation !== state.operationSerial) return false;
         const ok = results.every(Boolean); update(); setStatus(ok ? ('已顯示第 ' + (bounded + 1) + ' 幀。') : '影片定位未完成，請重試。', ok ? 'loaded' : 'error'); return ok;
       };
@@ -1249,28 +1251,37 @@ function renderNativeFramePlayerScript() {
           return;
         }
         if (state.playing) { stop('已暫停。'); return; }
-        const map = mapping(); if (map.count <= 0) return;
+        const map = mapping(); if (!map) return;
         if (state.index >= map.count - 1) { const ready = await seekControl(0, false); if (!ready && map.count > 1) return; }
         stopOtherNativeFramePlayers(block);
         if (actions.some((action) => action.supportsNativeRate?.(state.rate) === false)) { startSharedManual(); return; }
+        state.settling = false;
         const operation = state.operationSerial; state.playing = true; update(); setStatus('播放中。', 'loaded');
         await Promise.all(actions.map((action) => action.play()));
         if (operation !== state.operationSerial) return;
         if (!actions.every((action) => action.runtime.playing || action.runtime.manual)) { state.playing = false; update(); }
       };
       const syncProgress = () => {
-        const map = mapping(); if (map.count <= 0) { update(); return; }
-        const frames = videos.map((video, i) => {
-          const frame = Math.round((Number(video?.currentTime) || 0) * map.ranges[i].fps);
-          if (state.playing && (frame < map.starts[i] || frame > map.ends[i])) {
-            if (loopEnabled() && !state.loopTransition) { state.loopTransition = true; void seekControl(0, false).then((ok) => ok ? togglePlayback() : null).finally(() => { state.loopTransition = false; }); }
-            else if (!loopEnabled()) stop('雙側影片已離開允許播放區間。');
-            return null;
-          }
-          return clamp(frame - map.starts[i], 0, map.count - 1);
-        });
-        if (frames.every((value) => value !== null)) { state.index = Math.min(...frames); update(); }
+        // While paused the control position is the truth; each side only shows it.
+        const map = mapping(); if (!map || !state.playing || state.manual) { update(); return; }
+        const positions = videos.map((video, i) => map.positionAt(i, video?.currentTime));
+        if (positions.some((position) => position < -1 || position >= map.count)) {
+          if (loopEnabled() && !state.loopTransition) { state.loopTransition = true; void seekControl(0, false).then((ok) => ok ? togglePlayback() : null).finally(() => { state.loopTransition = false; }); }
+          else if (!loopEnabled()) stop('雙側影片已離開允許播放區間。');
+          return;
+        }
+        state.index = Math.max(0, Math.min(...positions)); update();
       };
+      const endsBeforeMedia = () => numberValue(block.dataset.commonSegmentOut, 0) > 0
+        || actions.some((action) => action.segment.out > 0);
+      actions.forEach((action, i) => {
+        action.onPresentedFrame = () => {
+          if (state.settling) { showPresentedFrame(); update(); return; }
+          if (!state.playing || state.manual || state.loopTransition || !endsBeforeMedia()) return;
+          const map = mapping();
+          if (map && map.positionAt(i, videos[i].currentTime) >= map.count) syncProgress();
+        };
+      });
       previous?.addEventListener('click', () => { if (!previous.disabled) void seekControl(state.index - 1); });
       next?.addEventListener('click', () => { if (!next.disabled) void seekControl(state.index + 1); });
       toggle?.addEventListener('click', () => { if (!toggle.disabled) void togglePlayback(); });
@@ -1337,6 +1348,9 @@ function renderNativeFramePlayerScript() {
         step: (direction) => { void seekControl(state.index + direction); },
         toggle: () => { void togglePlayback(); },
         stop: (message) => stop(message),
+        // Frames of one side that the shared controls can reach.
+        sideFrameRange: (i) => { const map = mapping(); return map ? { start: map.starts[i], end: map.ends[i] } : null; },
+        seekSideFrame: (i, frame) => { const map = mapping(); return map ? seekControl(map.indexForFrame(i, frame)) : Promise.resolve(false); },
       };
       block.addEventListener('pointerdown', () => selectNativeFramePlayer(block));
       update();

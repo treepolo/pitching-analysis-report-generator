@@ -71,7 +71,7 @@ ContentBlock 必須以 discriminated type 表示：
 - original storage reference（source 不覆寫）
 - normalized storage reference（可空）
 - mediaKind：video 或 image
-- duration、resolution、fps/frame timing、codec/container metadata（可未知）
+- duration、resolution、fps/frame timing、codec/container metadata（可未知）；`frameCount` 為總幀數，`frameTimes` 只在單一影格率無法描述影片時保存每幀開始秒數
 - compatibility：direct、normalized、unsupported、unknown
 - lifecycle status：ready、processing、failed、disabled、missing
 - reference count／由查詢推導的 usage list

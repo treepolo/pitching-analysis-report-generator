@@ -1,6 +1,6 @@
 # Current Project State
 
-Updated: 2026-09-06
+Updated: 2026-12-26
 
 ## Product
 
@@ -12,6 +12,10 @@ Updated: 2026-09-06
 - 文件編輯器支援多個 section、文字／圖片／單影片／雙影片區塊，以及 autosave、明確儲存、重新開啟與文字匯入。
 - 單影片固定為一個播放器；雙影片是兩個各自擁有 side controls 的播放器，可選並排或堆疊。側邊獨立控制不互相傳播；另有 block-level shared controls 會刻意把播放、拖曳、逐幀、速度與循環映射到兩側。
 - 單影片 block 與雙影片各 side 已支援純手動逐幀標註圖層：每圖層同一幀最多一點，點只保存 frame index 與影片實際畫面內的 normalized x/y；可有多圖層、名稱／顏色／開始幀／結束幀／個別顯示開關，並可切換點與相鄰標註點連線。標註模式支援滑鼠定位、左鍵或 Space 確認、左右鍵逐幀、Delete 刪除目前幀點、Ctrl/Cmd+Z 復原、Esc 結束；Space 在標註模式不觸發播放。
+- 影片匯入時直接從 MP4／MOV 檔讀取真實影格率、總幀數與（影格長度不固定時）每一幀的時間；讀不到的格式（WebM、MKV、分段式 MP4）以 30 fps 估算，並在播放器狀態列明示。幀號與影片時間的換算只有 `src/frame-clock.js` 一份，產生器直接載入，輸出報告內嵌同一份原始碼。
+- 編號、標註與畫面以瀏覽器回報「實際顯示的那一幀」為準；定位一律落在該幀時間的正中間，不落在兩幀交界。
+- 2026-12-26 以前建立的專案把所有影片當成 30 fps 編號。`openProject` 第一次讀到真實影格率時會自動換算標註、區段、同步點與共同區段，並先在專案資料夾留下 `project-before-frame-upgrade-<時間>.json` 備份；換算只發生一次。
+- 雙影片的共用時間軸以較高影格率的一側為一步，兩側按相同時間前進；影格率相同時等於每側各一幀。
 - 標註後自動前進的 N 幀使用單一數字設定，保存在 project `exportSettings.annotationStepFrames`，關閉與重開產生器後仍由專案 persistence 保存。
 - 標註顯示只有「截至目前幀的全部歷史」語意，沒有 trail-length；未來幀的已標點不會提前出現，超過圖層 endFrame 後整個圖層隱藏。同圖層依 frame 排序，把目前可見的相鄰標註點依序連線，不做插值。
 - 產生器與輸出 HTML 目前仍包含既有 XP→Windows 7 年代視覺實作與 Tree Polo 品牌樣式；這只描述 current implementation，不是固定的產品視覺契約。2026-09-01 已解除對特定色盤、漸層、陰影、圓角、材質、年代風格與教學入口顏色的硬性限制，後續可整體重設 visual direction；功能、responsive、keyboard/touch、accessibility 與狀態辨識契約仍維持。
@@ -26,8 +30,15 @@ Updated: 2026-09-06
 - 舊式同步錨點、綁定模式與相對偏移工作流已退出產品契約；但目前產生器與輸出 runtime 仍保留雙影片共用時間軸、同步點映射與共同循環的有限相容行為，持久化保留 `sync`／`commonSegment`，而非舊 anchor/binding/offset 欄位。若要移除或重做這段行為，必須另立產品與互動決策。
 - 真實媒體 codec／FFmpeg、完整 exported `file://` 播放、真人 responsive 與 AT-A～H 驗收仍需分開建立相稱 evidence，不以程式存在視為 VERIFIED。逐幀標註的真人操作、真實媒體 letterbox 座標與 exported `file://` overlay 也仍需相稱 evidence。
 
+## Known limits
+
+- 影格長度不固定、含 B-frame 且中途掉幀的影片，在產生器（Electron 37／Chromium 138）逐幀定位到掉幀處之後的第二幀時，畫面會停在前一幀；測試檔每 20 幀掉 1 幀，因此每 20 幀錯 1 幀。較新的 Chromium（159）與 WebKitGTK 開啟輸出報告沒有這個問題。
+- 播放器尚未在本次修正後於真實 iPad 上驗收；自動測試只能以 iPad user agent、慢速定位與 WebKit 的回報方式模擬。
+
 ## Verification
 
+- 2026-12-26 新增 `test/browser/`：用 Electron 實際操作產生器與輸出報告，讀取影片畫面內的幀碼，比對編號、畫面與標註。這組測試對修正前的播放器有 14／17 項失敗。Linux 需要 display（例如 `xvfb-run`）；無法執行時會標為 skip，此時播放器視為未測試。
+- 2026-12-26 輸出報告另以 WebKitGTK 2.52 手動檢查單影片（30、29.97、240 fps 與不固定影格）、混合影格率雙影片與區段循環。
 - 2026-08-31 逐幀標註新增 9 個專項 unit/contract/source tests；當時本地專項執行結果為 9 pass、0 fail。
 - 2026-09-05～09-06 已完成 R7～R9 技術債清理與多輪人工 regression validation：R7 native report playback hotfix、R8 help/header/title ownership cleanup、R9 sole-exporter pipeline 均由使用者實際驗收通過；這些是局部真人 regression evidence，不等同完整 Scenario A～H `VERIFIED`。
 - R9 最後一次使用者本機完整 `npm test` evidence 為 301 tests、298 pass、2 個已知 stale test failures、1 個 Electron exported `file://` runtime unavailable skip。R10.1 已將這兩個 stale assertions 對齊目前 production contract；R10 最終完整 suite 需由使用者再次執行後才可記錄新的 pass 數，不先捏造結果。

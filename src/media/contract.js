@@ -390,6 +390,16 @@ function normalizeFrameRate(value) {
   throw new MediaContractError('fps must be a number or rational object', 'FRAME_RATE_INVALID');
 }
 
+function normalizeFrameTimes(value) {
+  if (value === null || value === undefined) return null;
+  if (!Array.isArray(value) || value.length === 0
+    || value.some((time, index) => typeof time !== 'number' || !Number.isFinite(time) || time < 0
+      || (index > 0 && time < value[index - 1]))) {
+    throw new MediaContractError('frameTimes must be ascending seconds', 'FRAME_TIMES_INVALID');
+  }
+  return [...value];
+}
+
 function normalizeTimebase(value) {
   if (value === null || value === undefined) return null;
   if (typeof value === 'string') {
@@ -439,6 +449,9 @@ function normalizeMediaMetadata(value = {}, detected = null) {
     height: normalizeNonNegativeNumber(value.height ?? resolution.height, 'metadata height', { integer: true }),
     fps: normalizeFrameRate(value.fps ?? value.frameRate),
     frameTiming,
+    frameCount: normalizeNonNegativeNumber(value.frameCount, 'metadata frameCount', { integer: true }),
+    // Only present when one constant rate cannot describe the clip.
+    frameTimes: normalizeFrameTimes(value.frameTimes),
     timebase: normalizeTimebase(value.timebase ?? value.timeBase),
     codec: normalizeOptionalText(value.codec, 'metadata codec', { maxLength: 120 }),
     container: normalizeOptionalText(value.container, 'metadata container', { maxLength: 120 }),

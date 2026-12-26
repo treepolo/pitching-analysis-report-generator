@@ -68,14 +68,6 @@ test('A and D move strictly to the nearest previous or next annotation frame', (
   assert.match(source, /event\.stopImmediatePropagation\(\)/u);
 });
 
-test('dual-video annotation navigation maps a side frame onto the shared player timeline', () => {
-  const source = navigationScript(records);
-  assert.match(source, /sharedMapping\(entry\.player\)/u);
-  assert.match(source, /frame - mapping\.starts\[index\]/u);
-  assert.match(source, /data-frame-shared-controls/u);
-  assert.match(source, /sharedTimeline\.dispatchEvent\(new Event\('input'/u);
-});
-
 test('navigation injection only appears when the report actually has annotations', () => {
   const annotated = injectAnnotationNavigationHtml('<html><head></head><body></body></html>', {
     sections: [{ blocks: [{

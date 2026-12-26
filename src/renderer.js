@@ -1272,8 +1272,9 @@ function videoBlockSides(block) {
   return block?.type === 'comparisonVideo' ? ['left', 'right'] : ['single'];
 }
 
+const FRAME_PLAYER_DUAL_SIDES = Object.freeze(['left', 'right']);
 function framePlayerSides(block, card) {
-  return block?.type === 'comparisonVideo' ? ['left', 'right'] : ['single'];
+  return block?.type === 'comparisonVideo' ? [...FRAME_PLAYER_DUAL_SIDES] : ['single'];
 }
 
 function framePlayerPrimarySide(block, runtime, card) {
@@ -1345,13 +1346,7 @@ function framePlayerSideConfiguredRange(block, runtime, side) {
   const cache = runtime.caches[side];
   if (!cache || !Number.isInteger(cache.frameCount) || cache.frameCount <= 0) return null;
   const config = playerSideConfig(block, side) || {};
-  const inValue = Number(config.segment?.in);
-  const outValue = Number(config.segment?.out);
-  const start = Math.max(0, Math.min(cache.frameCount - 1, Number.isFinite(inValue) && inValue >= 0 ? Math.round(inValue) : 0));
-  const end = Number.isFinite(outValue) && outValue > 0
-    ? Math.max(start, Math.min(cache.frameCount - 1, Math.round(outValue)))
-    : cache.frameCount - 1;
-  return { start, end };
+  return cache.clock.frameRange(config.segment);
 }
 
 function framePlayerSideRuntime(card, side) {
@@ -1385,10 +1380,7 @@ function updateFramePlayerSideControls(card, side) {
   const range = framePlayerSideConfiguredRange(block, runtime, side);
   const cache = runtime.caches[side];
   const count = cache?.frameCount || 0;
-  const video = framePlayerVideoForSide(card, side);
-  const fallbackFrame = video && cache
-    ? Math.max(0, Math.min(count - 1, Math.round((Number(video.currentTime) || 0) * (Number(cache.fps) || 30))))
-    : 0;
+  const fallbackFrame = sideFrameIndexFromVideo(card, side);
   const frame = range
     ? Math.max(range.start, Math.min(range.end, Number.isInteger(state.frame) ? state.frame : fallbackFrame))
     : fallbackFrame;
@@ -1439,51 +1431,31 @@ function clearIndependentSideControls(card, except = null) {
 
 
 function framePlayerControlMap(block, runtime, card) {
-  const sides = framePlayerSides(block, card);
-  if (sides.length !== 2) return null;
-  const ranges = Object.fromEntries(sides.map((side) => [side, framePlayerSideConfiguredRange(block, runtime, side)]));
-  if (!ranges.left || !ranges.right) return { ranges, count: 0, synced: false, syncValid: false };
-  const configuredSync = block.sync && Number.isInteger(Number(block.sync.leftFrame)) && Number.isInteger(Number(block.sync.rightFrame))
-    ? { leftFrame: Number(block.sync.leftFrame), rightFrame: Number(block.sync.rightFrame) }
-    : null;
-  const syncValid = Boolean(configuredSync
-    && configuredSync.leftFrame >= ranges.left.start && configuredSync.leftFrame <= ranges.left.end
-    && configuredSync.rightFrame >= ranges.right.start && configuredSync.rightFrame <= ranges.right.end);
-  const backward = syncValid
-    ? Math.max(0, Math.min(configuredSync.leftFrame - ranges.left.start, configuredSync.rightFrame - ranges.right.start))
-    : 0;
-  const forward = syncValid
-    ? Math.max(0, Math.min(ranges.left.end - configuredSync.leftFrame, ranges.right.end - configuredSync.rightFrame))
-    : Math.max(0, Math.min(ranges.left.end - ranges.left.start, ranges.right.end - ranges.right.start));
-  const baseStarts = syncValid
-    ? { left: configuredSync.leftFrame - backward, right: configuredSync.rightFrame - backward }
-    : { left: ranges.left.start, right: ranges.right.start };
-  const baseEnds = syncValid
-    ? { left: configuredSync.leftFrame + forward, right: configuredSync.rightFrame + forward }
-    : { left: baseStarts.left + forward, right: baseStarts.right + forward };
-  const baseCount = Math.max(0, forward + backward + 1);
-  const common = commonFrameRangeConfig(block);
-  const commonStart = baseCount > 0 && common.in > 0 ? Math.min(baseCount - 1, common.in) : 0;
-  let commonEnd = baseCount > 0 && common.out > 0 ? Math.min(baseCount - 1, common.out) : Math.max(0, baseCount - 1);
-  if (commonEnd < commonStart) commonEnd = commonStart;
-  const starts = { left: baseStarts.left + commonStart, right: baseStarts.right + commonStart };
-  const ends = { left: baseStarts.left + commonEnd, right: baseStarts.right + commonEnd };
-  const count = baseCount > 0 ? commonEnd - commonStart + 1 : 0;
-  const syncIndex = syncValid && count > 0
-    ? Math.max(0, Math.min(count - 1, backward - commonStart))
-    : 0;
-  return { ranges, baseStarts, baseEnds, starts, ends, baseCount, commonStart, commonEnd, count, synced: syncValid, syncValid, sync: configuredSync, syncIndex };
+  if (framePlayerSides(block, card).length !== 2) return null;
+  return window.pitchingFrameClock.createDualFrameMap({
+    clocks: FRAME_PLAYER_DUAL_SIDES.map((side) => runtime.caches[side]?.clock),
+    segments: FRAME_PLAYER_DUAL_SIDES.map((side) => playerSideConfig(block, side)?.segment),
+    sync: block.sync,
+    common: commonFrameRangeConfig(block),
+  });
 }
+
 function framePlayerSideFrameForControl(block, runtime, card, side, index) {
   const map = framePlayerControlMap(block, runtime, card);
-  if (!map || !Number.isFinite(map.starts?.[side])) return Math.max(0, Math.round(Number(index) || 0));
-  const end = map.ends?.[side] ?? map.ranges?.[side]?.end ?? Number.MAX_SAFE_INTEGER;
-  return Math.min(end, Math.max(map.starts[side], map.starts[side] + Math.round(Number(index) || 0)));
+  return map ? map.sideFrame(FRAME_PLAYER_DUAL_SIDES.indexOf(side), index) : Math.max(0, Math.round(Number(index) || 0));
 }
+
 function framePlayerControlForSideFrame(block, runtime, card, side, frame) {
   const map = framePlayerControlMap(block, runtime, card);
-  if (!map || !Number.isFinite(map.starts?.[side])) return Math.max(0, Math.round(Number(frame) || 0));
-  return Math.max(0, Math.min(Math.max(0, map.count - 1), Math.round(Number(frame) - map.starts[side])));
+  return map ? map.indexForFrame(FRAME_PLAYER_DUAL_SIDES.indexOf(side), frame) : Math.max(0, Math.round(Number(frame) || 0));
+}
+
+// The exact position to seek a side to for one step of the main controls.
+function framePlayerSeekTime(block, runtime, card, side, index) {
+  const map = block?.type === 'comparisonVideo' ? framePlayerControlMap(block, runtime, card) : null;
+  return map
+    ? map.sideTime(FRAME_PLAYER_DUAL_SIDES.indexOf(side), index)
+    : framePlayerTimeForSide(runtime, side, index);
 }
 
 function framePlayerFrameCount(block, runtime, card) {
@@ -1568,10 +1540,10 @@ function updateFramePlayerControls(card) {
     rateInput.value = formatPlaybackRate(rate);
     rateInput.disabled = !rateAvailable;
   }
-  if (syncButton) syncButton.disabled = !available || !map || !map.ranges?.left || !map.ranges?.right;
+  if (syncButton) syncButton.disabled = !available || !map;
   if (syncInfo) {
     const sync = entry.block?.sync;
-    syncInfo.textContent = map?.syncValid && sync ? ('左 Frame: ' + sync.leftFrame + ' · 右 Frame: ' + sync.rightFrame) : '尚未設定同步點';
+    syncInfo.textContent = map?.synced && sync ? ('左 Frame: ' + sync.leftFrame + ' · 右 Frame: ' + sync.rightFrame) : '尚未設定同步點';
   }
   if (commonStartInput && map) {
     commonStartInput.max = String(Math.max(0, (map.baseCount || map.count || 1) - 1));
@@ -1660,7 +1632,7 @@ async function syncDualFramePlayer(card) {
     const video = framePlayerVideoForSide(card, side);
     const cache = runtime.caches[side];
     if (!video || !cache) return false;
-    const value = Math.max(0, Math.min(cache.frameCount - 1, Math.round((Number(video.currentTime) || 0) * (Number(cache.fps) || 30))));
+    const value = sideFrameIndexFromVideo(card, side);
     const range = framePlayerSideConfiguredRange(block, runtime, side);
     if (!range || value < range.start || value > range.end) {
       setFramePlayerStatus(card, '同步點必須位於左右影片各自的起終點範圍內。', 'error');
@@ -1753,7 +1725,7 @@ function startManualDualFramePlayer(card) {
     const previous = runtime.manualPlaybackTimestamp;
     runtime.manualPlaybackTimestamp = Number.isFinite(now) ? now : (typeof performance !== 'undefined' ? performance.now() : Date.now());
     const elapsed = Number.isFinite(previous) ? Math.min(0.1, Math.max(0, (runtime.manualPlaybackTimestamp - previous) / 1000)) : 0;
-    const fps = Number(runtime.caches.left?.fps) > 0 ? Number(runtime.caches.left.fps) : 30;
+    const fps = framePlayerControlMap(block, runtime, card)?.fps ?? 30;
     let next = (Number.isFinite(runtime.manualPlaybackTime) ? runtime.manualPlaybackTime : runtime.currentFrameIndex) + elapsed * clampPlaybackRate(runtime.playbackRate) * fps;
     const loopEnabled = commonLoopEnabled(block);
     if (next >= count) {
@@ -1765,8 +1737,7 @@ function startManualDualFramePlayer(card) {
     runtime.rateSyncGuard = true;
     framePlayerSides(block, card).forEach((side) => {
       const video = framePlayerVideoForSide(card, side);
-      const sideIndex = framePlayerIndexForSide(block, runtime, side, runtime.currentFrameIndex);
-      const targetTime = framePlayerTimeForSide(runtime, side, sideIndex);
+      const targetTime = framePlayerSeekTime(block, runtime, card, side, runtime.currentFrameIndex);
       if (video && !video.seeking) { try { video.currentTime = targetTime; } catch {} }
     });
     runtime.rateSyncGuard = false;
@@ -1787,7 +1758,7 @@ function startManualFramePlayer(card) {
   const runtime = framePlayerRuntimeForCard(card);
   const side = framePlayerPrimarySide(block, runtime, card);
   const video = framePlayerVideoForSide(card, side);
-  if (!block || !video) return false;
+  if (!block || !video || !runtime.caches[side]) return false;
   cancelManualFramePlayer(card);
   const manualPlaybackSerial = runtime.manualPlaybackSerial;
   runtime.seekSerial += 1;
@@ -1800,7 +1771,7 @@ function startManualFramePlayer(card) {
   runtime.playing = true;
   runtime.lifecycle = 'playing';
   runtime.manualPlaybackTimestamp = null;
-  const initialBounds = inlinePlaybackBounds(block, side, video, runtime);
+  const initialBounds = inlinePlaybackBounds(block, side, runtime);
   const indexedTime = framePlayerTimeForSide(runtime, side, runtime.currentFrameIndex);
   const displayedTime = Number(video.currentTime);
   const initialTime = Number.isFinite(displayedTime) && !video.seeking
@@ -1838,7 +1809,7 @@ function startManualFramePlayer(card) {
       ? Math.min(0.1, Math.max(0, (runtime.manualPlaybackTimestamp - previous) / 1000))
       : 0;
     const config = playerSideConfig(currentBlock, currentSide);
-    const bounds = inlinePlaybackBounds(currentBlock, currentSide, currentVideo, runtime);
+    const bounds = inlinePlaybackBounds(currentBlock, currentSide, runtime);
     const rate = clampPlaybackRate(runtime.playbackRate);
     const currentTime = Number.isFinite(runtime.manualPlaybackTime) ? runtime.manualPlaybackTime : (Number.isFinite(currentVideo.currentTime) ? Math.max(bounds.start, currentVideo.currentTime) : bounds.start);
     let nextTime = currentTime + elapsed * rate;
@@ -1856,7 +1827,7 @@ function startManualFramePlayer(card) {
         runtime.lifecycle = 'paused';
         runtime.rateSyncGuard = true;
         try {
-          currentVideo.currentTime = bounds.end;
+          currentVideo.currentTime = bounds.endSeek;
           currentVideo.pause();
         } finally {
           runtime.rateSyncGuard = false;
@@ -1900,17 +1871,7 @@ function startManualFramePlayer(card) {
 }
 
 function framePlayerTimeForSide(runtime, side, index) {
-  const cache = runtime.caches[side];
-  const video = cache?.video;
-  if (!cache || !video) return 0;
-  if (Array.isArray(cache.frameTimes) && Number.isFinite(cache.frameTimes[index])) {
-    return Math.max(0, Math.min(cache.duration, Number(cache.frameTimes[index])));
-  }
-  const fps = Number(cache.fps) > 0 ? Number(cache.fps) : 30;
-  const duration = Number.isFinite(cache.duration) && cache.duration > 0
-    ? cache.duration
-    : Number.isFinite(video.duration) ? video.duration : 0;
-  return Math.max(0, Math.min(Math.max(0, duration - 0.0001), index / fps));
+  return runtime.caches[side]?.clock.seekTime(index) ?? 0;
 }
 
 function waitForPresentedVideoFrame(video, targetTime = null, tolerance = 0.05, timeout = 500) {
@@ -2021,13 +1982,29 @@ function seekVideoExact(video, targetTime, serial, runtime, tolerance = 0.05) {
   });
 }
 
+// The frame number of one side. A positioned video is where it was sent; while
+// moving, and just after a pause, it is the picture on screen.
 function sideFrameIndexFromVideo(card, side) {
   const runtime = framePlayerRuntimeForCard(card);
   const cache = runtime.caches[side];
-  const video = framePlayerVideoForSide(card, side);
-  if (!cache || !video) return 0;
-  const fps = Number(cache.fps) > 0 ? Number(cache.fps) : 30;
-  return Math.max(0, Math.min(cache.frameCount - 1, Math.round((Number(video.currentTime) || 0) * fps)));
+  if (!cache) return 0;
+  return cache.video.paused && !runtime.settling
+    ? cache.clock.indexAt(cache.video.currentTime)
+    : cache.presented.settledFrame(cache.clock);
+}
+
+// After playback the label must name the picture on screen, because
+// currentTime can already be several frames ahead of it.
+function showPresentedFrame(card) {
+  const entry = blockForEditorCard(card);
+  const runtime = framePlayerRuntimeForCard(card);
+  if (!framePlayerReady(entry.block, runtime, card)) return;
+  if (entry.block?.type !== 'comparisonVideo') {
+    runtime.currentFrameIndex = sideFrameIndexFromVideo(card, framePlayerPrimarySide(entry.block, runtime, card));
+    return;
+  }
+  const map = framePlayerControlMap(entry.block, runtime, card);
+  if (map) runtime.currentFrameIndex = map.indexForFrame(map.leadSide, sideFrameIndexFromVideo(card, FRAME_PLAYER_DUAL_SIDES[map.leadSide]));
 }
 
 async function seekFramePlayerSideIndex(card, side, frameIndex, { exact = true, status = false } = {}) {
@@ -2036,6 +2013,7 @@ async function seekFramePlayerSideIndex(card, side, frameIndex, { exact = true, 
   const runtime = framePlayerRuntimeForCard(card);
   if (runtime.playing || runtime.manualPlayback) stopFramePlayer(card);
   clearIndependentSideControls(card, side);
+  runtime.settling = false;
   const state = framePlayerSideRuntime(card, side);
   const cache = runtime.caches[side];
   const video = framePlayerVideoForSide(card, side);
@@ -2125,6 +2103,7 @@ function requestFramePlayerSideScrub(card, side, frameIndex, { exact = false } =
 
 function stopFramePlayerSide(card, side) {
   const state = framePlayerSideRuntime(card, side);
+  const wasMoving = state.playing;
   state.seekRuntime.seekSerial += 1;
   cancelPendingVideoSeek(state.seekRuntime, framePlayerVideoForSide(card, side));
   state.active = false;
@@ -2138,6 +2117,10 @@ function stopFramePlayerSide(card, side) {
   }
   const video = framePlayerVideoForSide(card, side);
   if (video) video.pause();
+  if (wasMoving) {
+    framePlayerRuntimeForCard(card).settling = true;
+    state.frame = sideFrameIndexFromVideo(card, side);
+  }
   updateFramePlayerSideControls(card, side);
 }
 
@@ -2170,7 +2153,7 @@ async function toggleFramePlayerSide(card, side) {
   state.active = true;
   const nativeRate = setSafePlaybackRate(card, video, clampPlaybackRate(runtime.playbackRate));
   if (!nativeRate) setSafePlaybackRate(card, video, PLAYBACK_RATE_DEFAULT);
-  enforceInlinePlaybackBounds(block, side, video, { starting: true });
+  enforceInlinePlaybackBounds(block, side, video, { starting: true, runtime });
   try {
     await video.play();
     state.active = true;
@@ -2242,6 +2225,7 @@ async function seekFramePlayerIndex(card, frameIndex, { exact = true, status = t
     cancelAnimationFrame(runtime.dragFrame);
     runtime.dragFrame = null;
   }
+  runtime.settling = false;
   const previousFrameIndex = runtime.currentFrameIndex;
   const serial = ++runtime.seekSerial;
   runtime.currentFrameIndex = target;
@@ -2263,8 +2247,7 @@ async function seekFramePlayerIndex(card, frameIndex, { exact = true, status = t
   if (status) setFramePlayerStatus(card, `正在定位第 ${target + 1} 幀…`, 'pending');
   const results = await Promise.all(framePlayerSides(entry.block, card).map(async (side) => {
     const video = framePlayerVideoForSide(card, side);
-    const sideIndex = framePlayerIndexForSide(entry.block, runtime, side, target);
-    const targetTime = framePlayerTimeForSide(runtime, side, sideIndex);
+    const targetTime = framePlayerSeekTime(entry.block, runtime, card, side, target);
     if (!video) return false;
     if (!exact) {
       try {
@@ -2341,6 +2324,31 @@ function requestFramePlayerScrub(card, frameIndex, { exact = false } = {}) {
   return Promise.resolve(true);
 }
 
+const presentedFrameTrackers = new WeakMap();
+function presentedFrameFor(card, side, video) {
+  if (!presentedFrameTrackers.has(video)) {
+    presentedFrameTrackers.set(video, window.pitchingFrameClock.trackPresentedFrame(
+      video,
+      () => settlePausedFrame(card, side, video),
+    ));
+  }
+  return presentedFrameTrackers.get(video);
+}
+
+// The last picture can reach the screen just after a pause was requested.
+function settlePausedFrame(card, side, video) {
+  const runtime = framePlayerRuntimeForCard(card);
+  if (!runtime.settling || !video.paused || video.seeking || !runtime.caches[side]) return;
+  const sideState = framePlayerSideRuntime(card, side);
+  if (sideState.active) {
+    sideState.frame = sideFrameIndexFromVideo(card, side);
+    updateFramePlayerSideControls(card, side);
+  } else {
+    showPresentedFrame(card);
+    updateFramePlayerControls(card);
+  }
+}
+
 async function prepareFramePlayerCard(card, block, generation) {
   const runtime = framePlayerRuntimeForCard(card);
   bindFramePlayerActionButtons(card);
@@ -2401,21 +2409,15 @@ async function prepareFramePlayerCard(card, block, generation) {
       const duration = Number.isFinite(video.duration) && video.duration > 0
         ? video.duration
         : Number(metadata.durationSeconds) || 0;
-      const frameCount = Number(metadata.frameCount) > 0
-        ? Number(metadata.frameCount)
-        : Math.max(1, Math.ceil(duration * fps));
-      runtime.caches[side] = {
-        video,
-        assetId,
-        fps,
-        duration,
-        frameCount,
-        frameTimes: Array.isArray(metadata.frameTimes) ? metadata.frameTimes : null,
-      };
+      const clock = window.pitchingFrameClock.createFrameClock({ ...metadata, fps, duration });
+      const frameCount = clock.count;
+      runtime.caches[side] = { video, assetId, fps, duration, frameCount, clock, presented: presentedFrameFor(card, side, video) };
       const configuredRate = PLAYBACK_RATE_DEFAULT;
       if (side === framePlayerPrimarySide(block, runtime, card)) runtime.playbackRate = configuredRate;
       setSafePlaybackRate(card, video, configuredRate);
-      setInlineVideoStatus(sideElement, `影片已就緒 · ${frameCount} 幀。`, 'loaded');
+      setInlineVideoStatus(sideElement, Number(metadata.fps) > 0
+        ? `影片已就緒 · ${frameCount} 幀 · ${Math.round(fps * 100) / 100} fps。`
+        : `影片已就緒 · ${frameCount} 幀（讀不到影格率，以 30 fps 估算）。`, 'loaded');
       return true;
     } catch (error) {
       setInlineVideoStatus(sideElement, `影片載入失敗：${error?.message || '來源無法播放。'}`, 'error');
@@ -2440,8 +2442,9 @@ async function prepareFramePlayerCard(card, block, generation) {
 }
 
 function stopFramePlayer(card) {
-  clearIndependentSideControls(card);
   const runtime = framePlayerRuntimeForCard(card);
+  const wasMoving = runtime.playing && !runtime.manualPlayback && !runtime.loopTransition;
+  clearIndependentSideControls(card);
   runtime.playing = false;
   runtime.rateTransition = false;
   runtime.rateSerial = (runtime.rateSerial || 0) + 1;
@@ -2455,6 +2458,8 @@ function stopFramePlayer(card) {
     video?.pause();
   });
   runtime.lifecycle = 'paused';
+  runtime.settling = wasMoving;
+  if (wasMoving) showPresentedFrame(card);
   updateFramePlayerControls(card);
 }
 
@@ -2827,55 +2832,29 @@ function handleFramePlayerKeydown(event) {
   if (isSpace) void toggleFramePlayer(card);
   else void stepFramePlayer(card, event.key === 'ArrowRight' ? 1 : -1);
 }
-function inlinePlaybackBounds(block, side, video, runtime = null) {
-  const config = playerSideConfig(block, side);
-  const cache = runtime?.caches?.[side] || null;
-  const fps = Number(cache?.fps || video?.dataset?.frameFps || 30) > 0
-    ? Number(cache?.fps || video?.dataset?.frameFps || 30)
-    : 30;
-  const frameCount = Number.isInteger(cache?.frameCount) && cache.frameCount > 0 ? cache.frameCount : null;
-  const frameTimes = Array.isArray(cache?.frameTimes) ? cache.frameTimes : null;
-  const frameTime = (index) => {
-    const safeIndex = Math.max(0, Math.round(Number(index) || 0));
-    const fromCache = frameTimes && Number.isFinite(Number(frameTimes[safeIndex])) ? Number(frameTimes[safeIndex]) : null;
-    return fromCache === null ? safeIndex / fps : fromCache;
-  };
-  const duration = Number.isFinite(video?.duration) && video.duration > 0 ? video.duration : null;
-  const startValue = Number(config.segment?.in);
-  const startFrame = Math.max(0, Number.isFinite(startValue) ? Math.round(startValue) : 0);
-  const outValue = Number(config.segment?.out);
-  const endFrame = Number.isFinite(outValue) && outValue > 0
-    ? Math.max(startFrame, Math.round(outValue))
-    : null;
-  const start = frameTime(startFrame);
-  const nextFrameTime = endFrame === null
-    ? null
-    : (frameCount !== null && endFrame + 1 >= frameCount
-      ? duration
-      : frameTime(endFrame + 1));
-  const end = nextFrameTime === null
-    ? duration
-    : (duration === null ? nextFrameTime : Math.min(nextFrameTime, duration));
-  return { start, end };
+function inlinePlaybackBounds(block, side, runtime) {
+  return runtime?.caches?.[side]?.clock.segmentBounds(playerSideConfig(block, side)?.segment) || null;
 }
 
 function enforceInlinePlaybackBounds(block, side, video, { starting = false, runtime = null } = {}) {
   if (!video) return;
   const config = playerSideConfig(block, side);
-  const { start, end } = inlinePlaybackBounds(block, side, video, runtime);
+  const bounds = inlinePlaybackBounds(block, side, runtime);
+  if (!bounds) return;
+  const { start, end, startSeek, endSeek } = bounds;
   const current = Number(video.currentTime);
   if (!Number.isFinite(current)) return;
   if (current < start - 0.01) {
-    video.currentTime = start;
+    video.currentTime = startSeek;
     return;
   }
   if (end === null || end <= start || current < end - 0.005) return;
   if (config.loop?.enabled === true) {
-    video.currentTime = start;
+    video.currentTime = startSeek;
     if (!starting && !video.paused) void video.play().catch(() => {});
     return;
   }
-  video.currentTime = end;
+  video.currentTime = endSeek;
   video.pause();
 }
 
@@ -2920,14 +2899,12 @@ function syncFramePlayerProgress(card, block, side, video) {
       updateFramePlayerControls(card);
       return;
     }
-    if ((runtime.scrubActive && video.paused) || (video.paused && video.seeking)) return;
+    // While paused the control position is the truth; the sides only show it.
+    if (!runtime.playing) return;
     const controlIndexes = [];
-    for (const sideName of ['left', 'right']) {
-      const sideVideo = framePlayerVideoForSide(card, sideName);
-      const sideCache = runtime.caches[sideName];
-      if (!sideVideo || !sideCache) return;
-      const sideFrame = Math.max(0, Math.min(sideCache.frameCount - 1, Math.round((Number(sideVideo.currentTime) || 0) * (Number(sideCache.fps) || 30))));
-      if (runtime.playing && (sideFrame < map.starts[sideName] || sideFrame > map.ends[sideName])) {
+    for (const [sideIndex, sideName] of FRAME_PLAYER_DUAL_SIDES.entries()) {
+      const position = map.positionAt(sideIndex, framePlayerVideoForSide(card, sideName)?.currentTime);
+      if (position < -1 || position >= map.count) {
         if (commonLoopEnabled(block) && !runtime.loopTransition) {
           runtime.loopTransition = true;
           void seekFramePlayerIndex(card, 0, { exact: true, status: false }).then(() => playFramePlayer(card)).finally(() => { runtime.loopTransition = false; });
@@ -2937,7 +2914,7 @@ function syncFramePlayerProgress(card, block, side, video) {
         }
         return;
       }
-      controlIndexes.push(framePlayerControlForSideFrame(block, runtime, card, sideName, sideFrame));
+      controlIndexes.push(position);
     }
     if (controlIndexes.length === 2) runtime.currentFrameIndex = Math.max(0, Math.min(...controlIndexes));
     updateFramePlayerControls(card);
@@ -2945,14 +2922,12 @@ function syncFramePlayerProgress(card, block, side, video) {
   }
   if (side !== framePlayerPrimarySide(block, runtime, card)) return;
   if (runtime.manualPlayback && Number.isFinite(runtime.manualPlaybackTime)) {
-    const fps = Number(cache.fps) > 0 ? Number(cache.fps) : 30;
-    runtime.currentFrameIndex = Math.max(0, Math.min(cache.frameCount - 1, Math.round(runtime.manualPlaybackTime * fps)));
+    runtime.currentFrameIndex = cache.clock.indexAt(runtime.manualPlaybackTime);
     updateFramePlayerControls(card);
     return;
   }
   if ((runtime.scrubActive && video.paused) || (video.paused && video.seeking)) return;
-  const fps = Number(cache.fps) > 0 ? Number(cache.fps) : 30;
-  runtime.currentFrameIndex = Math.max(0, Math.min(cache.frameCount - 1, Math.round((Number(video.currentTime) || 0) * fps)));
+  runtime.currentFrameIndex = sideFrameIndexFromVideo(card, side);
   updateFramePlayerControls(card);
 }
 
@@ -2978,7 +2953,7 @@ function bindInlineVideoRuntime(card, block, side, video) {
     const sideElement = video.closest('[data-inline-side]');
     const current = blockForEditorCard(card).block;
     if (current?.type === 'singleVideo' || current?.type === 'comparisonVideo') {
-      if (current.type !== 'comparisonVideo' || framePlayerSideRuntime(card, side).active) enforceInlinePlaybackBounds(current, side, video);
+      if (current.type !== 'comparisonVideo' || framePlayerSideRuntime(card, side).active) enforceInlinePlaybackBounds(current, side, video, { runtime: framePlayerRuntimeForCard(card) });
       syncFramePlayerProgress(card, current, side, video);
     }
   });
@@ -3010,7 +2985,7 @@ function bindInlineVideoRuntime(card, block, side, video) {
     const frameRuntime = framePlayerRuntimeForCard(card);
     hideFramePlayerPlaceholder(video);
     if (current?.type === 'singleVideo' || current?.type === 'comparisonVideo') {
-      if (current.type !== 'comparisonVideo' || framePlayerSideRuntime(card, side).active) enforceInlinePlaybackBounds(current, side, video, { starting: true });
+      if (current.type !== 'comparisonVideo' || framePlayerSideRuntime(card, side).active) enforceInlinePlaybackBounds(current, side, video, { starting: true, runtime: frameRuntime });
       if (side === framePlayerPrimarySide(current, frameRuntime, card)
         && !framePlayerSideRuntime(card, side).active) {
         frameRuntime.playing = true;
@@ -3029,6 +3004,10 @@ function bindInlineVideoRuntime(card, block, side, video) {
       && !frameRuntime.frameEngineGuard
       && !frameRuntime.manualPlayback
       && !video.ended) {
+      if (frameRuntime.playing && !frameRuntime.loopTransition) {
+        frameRuntime.settling = true;
+        showPresentedFrame(card);
+      }
       frameRuntime.playing = false;
       frameRuntime.lifecycle = 'paused';
       updateFramePlayerControls(card);
@@ -3053,8 +3032,7 @@ function bindInlineVideoRuntime(card, block, side, video) {
     }
     if (current && sideRuntime.active) {
       if (config?.loop?.enabled === true) {
-        const { start } = inlinePlaybackBounds(current, side, video, frameRuntime);
-        video.currentTime = start;
+        video.currentTime = inlinePlaybackBounds(current, side, frameRuntime)?.startSeek ?? 0;
         sideRuntime.playing = true;
         void video.play().catch(() => { sideRuntime.playing = false; });
       } else {
@@ -3065,8 +3043,7 @@ function bindInlineVideoRuntime(card, block, side, video) {
       return;
     }
     if (current && config?.loop?.enabled === true) {
-      const { start } = inlinePlaybackBounds(current, side, video, frameRuntime);
-      video.currentTime = start;
+      video.currentTime = inlinePlaybackBounds(current, side, frameRuntime)?.startSeek ?? 0;
       void video.play().catch(() => {});
       if (side === framePlayerPrimarySide(current, frameRuntime, card)) {
         frameRuntime.playing = true;
@@ -3595,7 +3572,10 @@ async function openProject(projectId) {
     renderProjects();
     renderEditor();
     renderPreview();
-    setSaveState('已載入', 'saved');
+    setSaveState(project.frameUpgradeBackup
+      ? `已載入；幀號已依影片實際影格率換算，原檔備份為 ${project.frameUpgradeBackup}`
+      : '已載入', 'saved');
+    delete project.frameUpgradeBackup;
   } catch (error) {
     setSaveState('開啟失敗', 'error');
     setError(`開啟專案失敗：${displayErrorMessage(error)}`);

@@ -1,11 +1,15 @@
 'use strict';
 
 const crypto = require('node:crypto');
+const { constants: fsConstants } = require('node:fs');
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const { upgradeFrameNumbers } = require('./frame-number-upgrade');
+const { readVideoTiming } = require('./media/video-timing');
 const {
   COMPATIBILITY,
   ASSET_LIFECYCLE_STATUS,
+  MEDIA_KINDS,
   createMediaAsset,
   detectMediaType,
   normalizeProjectRelativePath,
@@ -533,6 +537,13 @@ function resolveStoredMediaPath(projectRoot, projectId, relativePath) {
   return target;
 }
 
+const UNKNOWN_TIMING = Object.freeze({ frameTiming: 'unknown' });
+
+async function readAssetTiming(filePath, mediaKind) {
+  if (mediaKind !== MEDIA_KINDS.VIDEO) return UNKNOWN_TIMING;
+  return (await readVideoTiming(filePath)) ?? UNKNOWN_TIMING;
+}
+
 async function registerMediaSource(projectRoot, projectId, sourcePath) {
   if (typeof sourcePath !== 'string' || sourcePath.trim() === '' || CONTROL_CHARACTER_PATTERN.test(sourcePath)) {
     throw new Error('Media source path is invalid');
@@ -580,7 +591,7 @@ async function registerMediaSource(projectRoot, projectId, sourcePath) {
         extension: detected.extension,
         mimeType: detected.mimeType,
         byteSize: sourceStats.size,
-        frameTiming: 'unknown',
+        ...(await readAssetTiming(destination, detected.kind)),
       },
       compatibility: detected.compatibilityHint ?? COMPATIBILITY.UNKNOWN,
       lifecycleStatus: ASSET_LIFECYCLE_STATUS.DISCOVERED,
@@ -845,15 +856,54 @@ function createProjectStore(projectRoot, { boundaryRoot = null } = {}) {
     return project;
   }
 
+  async function readMissingTimings(project) {
+    const timings = new Map();
+    for (const asset of project.media) {
+      const kind = asset.mediaKind ?? asset.kind;
+      if (kind !== MEDIA_KINDS.VIDEO || Number(asset.metadata?.fps) > 0) continue;
+      let source;
+      try {
+        source = await resolveMediaAssetSource(project.id, asset.id);
+      } catch {
+        // The file is missing for now; it is converted once it can be read.
+        continue;
+      }
+      const timing = await readVideoTiming(source.sourcePath);
+      if (timing) timings.set(asset.id, timing);
+    }
+    return timings;
+  }
+
+  // Projects made before frame rates were read numbered every clip at 30 fps.
+  async function upgradeProjectFrames(project) {
+    const timings = await readMissingTimings(project);
+    if (timings.size === 0) return { project, backupFileName: null };
+    const filePath = await projectFile(project.id);
+    const stamp = new Date().toISOString().replace(/[:.]/gu, '-');
+    const backupFileName = `project-before-frame-upgrade-${stamp}.json`;
+    await fs.copyFile(filePath, path.join(path.dirname(filePath), backupFileName), fsConstants.COPYFILE_EXCL);
+    return {
+      backupFileName,
+      project: {
+        ...project,
+        sections: upgradeFrameNumbers(project.sections, timings),
+        media: project.media.map((asset) => (timings.has(asset.id)
+          ? { ...asset, metadata: { ...asset.metadata, ...timings.get(asset.id) } }
+          : asset)),
+      },
+    };
+  }
+
   async function openProject(projectId) {
-    const current = await readProject(projectId);
+    const { project: current, backupFileName } = await upgradeProjectFrames(await readProject(projectId));
     const opened = normalizeProjectRecord({
       ...current,
       lastOpenedAt: new Date().toISOString(),
     }, root, current.id);
     const filePath = await projectFile(current.id);
     await writeJsonAtomic(filePath, opened);
-    return opened;
+    // Not stored: only tells the generator to mention the conversion once.
+    return backupFileName ? { ...opened, frameUpgradeBackup: backupFileName } : opened;
   }
 
   async function insertTextBlock(projectId, importPayload) {
