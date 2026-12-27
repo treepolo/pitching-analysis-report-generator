@@ -30,7 +30,9 @@ async function drag() {
   const last = report.total() - 1;
   const pointer = (type, frame) => {
     timeline.value = String(frame);
-    timeline.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, isPrimary: true }));
+    const { left, width } = timeline.getBoundingClientRect();
+    const clientX = left + width * frame / last; // touch devices go by this
+    timeline.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, isPrimary: true, clientX }));
     timeline.dispatchEvent(new Event(type === 'pointerup' ? 'change' : 'input', { bubbles: true }));
   };
   pointer('pointerdown', 0);
@@ -94,6 +96,29 @@ for (const userAgent of [undefined, IPAD]) {
     }
   });
 }
+
+test('direct: dragging compared videos on an iPad stays within its small memory', { skip }, async () => {
+  const page = await openReport(['cfr-240.mp4', 'cfr-240.mp4'], comparison(), { userAgent: IPAD });
+  const { peak, ...ended } = await page.run(`async () => {
+    let bytes = 0;
+    let peak = 0;
+    const make = window.createImageBitmap;
+    window.createImageBitmap = async (...values) => {
+      const bitmap = await make(...values);
+      const size = bitmap.width * bitmap.height * 4;
+      const close = bitmap.close.bind(bitmap);
+      bytes += size;
+      peak = Math.max(peak, bytes);
+      bitmap.close = () => { bytes -= size; close(); };
+      return bitmap;
+    };
+    const ended = await (${drag})();
+    return { peak, ...ended };
+  }`);
+  await page.close();
+  assert.ok(peak > 0 && peak <= 85e6, `${Math.round(peak / 1e6)} MB of previews`);
+  assert.deepEqual(ended.pictures, [ended.target, ended.target]);
+});
 
 // Watches playback four times as fast, which passes 16 frames per screen refresh.
 async function watchFast(slowDecoder) {
@@ -241,6 +266,25 @@ test('direct: a video off the screen keeps only a small picture, and is sharp ag
   assert.deepEqual(result.away, { box: result.before.box, label: 21 });
   assert.deepEqual([result.back.label, ...result.back.pictures], [21, 21]);
   assert.deepEqual([result.stepped.label, ...result.stepped.pictures], [22, 22]);
+});
+
+test('direct: a slow decoder shows compared videos up to their end, in every loop', { skip }, async () => {
+  const page = await openReport(['cfr-240.mp4', 'cfr-240.mp4'], comparison({ loop: { enabled: true } }));
+  const sides = await page.run(`async () => {
+    const seen = report.videos.map(() => []);
+    report.videos.forEach((video, side) => {
+      const note = (now, { mediaTime }) => { seen[side].push(Math.round(mediaTime * 240)); video.requestVideoFrameCallback(note); };
+      video.requestVideoFrameCallback(note);
+    });
+    await (${watchFast})(true);
+    return seen;
+  }`);
+  await page.close();
+  for (const pictures of sides) {
+    const ends = pictures.filter((frame, i) => pictures[i + 1] < frame - 60).slice(1, -1);
+    assert.ok(ends.length >= 5, `${ends.length} loops`);
+    assert.ok(ends.every((frame) => frame >= 180), `loops ended at ${ends}`);
+  }
 });
 
 test('direct: the highest speed still loops, and pausing it names the picture', { skip }, async () => {
