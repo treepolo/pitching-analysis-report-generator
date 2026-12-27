@@ -95,6 +95,58 @@ for (const userAgent of [undefined, IPAD]) {
   });
 }
 
+// Watches playback four times as fast, which passes 16 frames per screen refresh.
+async function watchFast(slowDecoder) {
+  if (slowDecoder) {
+    // About 250 frames a second where 960 are wanted.
+    const { decode, flush } = VideoDecoder.prototype;
+    const queued = Object.getOwnPropertyDescriptor(VideoDecoder.prototype, 'decodeQueueSize').get;
+    const waiting = new WeakMap();
+    const lineOf = (decoder) => waiting.get(decoder) || { length: 0, last: Promise.resolve() };
+    VideoDecoder.prototype.decode = function decodeSlowly(chunk) {
+      const line = lineOf(this);
+      waiting.set(this, line);
+      line.length += 1;
+      line.last = line.last.then(() => sleep(4)).then(() => {
+        line.length -= 1;
+        if (this.state === 'configured') decode.call(this, chunk);
+      });
+    };
+    VideoDecoder.prototype.flush = function flushSlowly() { return lineOf(this).last.then(() => flush.call(this)); };
+    Object.defineProperty(VideoDecoder.prototype, 'decodeQueueSize', {
+      configurable: true, get() { return lineOf(this).length + queued.call(this); },
+    });
+  }
+  const input = report.shell.querySelector('[data-frame-rate-input]');
+  input.value = '4';
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  const [video] = report.videos;
+  let shown = [];
+  const note = (now, { mediaTime }) => { shown.push({ now, frame: Math.round(mediaTime * 240) }); video.requestVideoFrameCallback(note); };
+  video.requestVideoFrameCallback(note);
+  report.click('toggle');
+  if (slowDecoder) { await sleep(2500); shown = []; }
+  await sleep(1500);
+  report.click('toggle');
+  await report.settled();
+  const steps = shown.slice(1).map(({ frame }, i) => frame - shown[i].frame).filter((step) => step > 0);
+  return { steps, ...report.state() };
+}
+
+for (const slowDecoder of [false, true]) {
+  test(`direct: fast playback leaves out frames evenly instead of leaping${slowDecoder ? ', once a slow decoder has seen it all' : ''}`, { skip }, async () => {
+    const page = await openReport(['cfr-240.mp4'], single({ loop: { enabled: true } }));
+    const { steps, label, pictures } = await page.run(watchFast, slowDecoder);
+    await page.close();
+    const sorted = [...steps].sort((left, right) => left - right);
+    // 240 frames a second, four times as fast, on 60 pictures: 16 frames each.
+    assert.ok(steps.length >= 30, `${steps.length} pictures in 1.5 seconds`);
+    assert.ok(Math.abs(sorted[sorted.length >> 1] - 16) <= 2, `usually ${sorted[sorted.length >> 1]} frames apart`);
+    assert.ok(sorted[Math.floor(sorted.length * 0.95)] <= 50, `leaps of ${sorted[Math.floor(sorted.length * 0.95)]} frames`);
+    assert.deepEqual(pictures, [label]);
+  });
+}
+
 test('direct: the highest speed still loops, and pausing it names the picture', { skip }, async () => {
   const page = await openReport(['cfr-30.mp4'], single({ loop: { enabled: true } }));
   const result = await page.run(async () => {

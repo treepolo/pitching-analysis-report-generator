@@ -15,9 +15,13 @@
  */
 function directVideoFactory() {
   const EDGE_SECONDS = 0.0002;
-  const PREVIEW_BYTES = 110e6;
+  // Only Chromium tells how much memory there is, and phones need most of theirs.
+  const PREVIEW_BYTES = navigator.deviceMemory >= 8 && !/Android|Mobile/u.test(navigator.userAgent) ? 300e6 : 110e6;
   const LONGEST_SIDE = 2560;
+  const SMALLEST_PREVIEW = 150e3; // in pixels; anything less is too blurred
   const AWAKE_LIMIT = 2;
+  // Pictures shown per second at most. Faster playback leaves out the rest evenly.
+  const PICTURES_PER_SECOND = 60;
 
   // Where every picture of an MP4/MOV is and when it is shown. Same times as
   // media/video-timing.js. Throws for anything that is better left to the browser.
@@ -271,24 +275,32 @@ function directVideoFactory() {
         held: new Map(), // decoded frames waiting for their moment
         previews: new Map(), // small pictures around the finger
         filled: new Set(), // groups whose previews are complete
+        strained: false, // the decoder cannot keep up with this speed
+        steps: new Set(), // the pictures of fast playback that previews cover
         copying: 0,
         filling: -1,
         failures: 0,
         misses: 0,
+        reached: -1, // the last frame that came out since decoding (re)started
         next: null, // the next sample to decode; null: start at a whole picture
         decoder: null,
         pumping: false,
       });
       const longest = Math.max(...table.groups.map((group) => group.length));
       this.stride = Math.max(1, Math.floor(table.frames.length / 450));
-      const { codedWidth, codedHeight } = table.config;
-      const room = PREVIEW_BYTES / 4 / (2.3 * Math.ceil(longest / this.stride));
-      const shrink = Math.min(1, Math.sqrt(room / (codedWidth * codedHeight)));
-      this.previewSize = [codedWidth, codedHeight].map((side) => Math.max(2, Math.round(side * shrink)));
-      this.previewLimit = Math.max(8, Math.floor(PREVIEW_BYTES / 4 / (this.previewSize[0] * this.previewSize[1])));
+      this.dragPictures = 2.3 * Math.ceil(longest / this.stride);
+      this.sizePreviews(this.dragPictures);
       for (const entry of this.callbacks.values()) this.cancelNative?.(entry);
       this.active = true;
       this.video.directVideo = true;
+    }
+
+    // As large as the memory allows for that many.
+    sizePreviews(pictures) {
+      const { codedWidth, codedHeight } = this.table.config;
+      const shrink = Math.min(1, Math.sqrt(PREVIEW_BYTES / 4 / pictures / (codedWidth * codedHeight)));
+      this.previewSize = [codedWidth, codedHeight].map((side) => Math.max(2, Math.round(side * shrink)));
+      this.previewLimit = Math.max(8, Math.floor(PREVIEW_BYTES / 4 / (this.previewSize[0] * this.previewSize[1])));
     }
 
     emit(...names) {
@@ -328,6 +340,7 @@ function directVideoFactory() {
       this.clock = null;
       const target = this.frameAt(this.position);
       if (this.paused && at - this.soughtAt < 250 && target !== this.target) {
+        this.relax();
         this.movedAt = at;
         this.speed = (this.speed + Math.abs(target - this.target) / Math.max(4, at - this.soughtAt)) / 2;
       }
@@ -346,6 +359,7 @@ function directVideoFactory() {
       if (!(rate > 0) || rate === this.rate) return;
       if (this.clock) this.clock = { from: this.clockTime(), at: now() };
       this.rate = rate;
+      this.relax();
       this.emit('ratechange');
     }
 
@@ -442,6 +456,16 @@ function directVideoFactory() {
       }
     }
 
+    // Fast playback passes several frames per picture; one of them is enough.
+    stepAt(frame) {
+      return Math.floor((this.table.frames[frame].time - this.clock.from) * PICTURES_PER_SECOND / this.rate + 0.001);
+    }
+
+    isBetweenSteps(frame) {
+      const previous = Math.max(this.drawn, ...this.held.keys());
+      return previous >= 0 && frame < this.table.frames.length - 1 && this.stepAt(frame) === this.stepAt(previous);
+    }
+
     // Playing: once per screen refresh, show the frame whose moment has come.
     tick() {
       cancelAnimationFrame(this.ticking);
@@ -452,9 +476,12 @@ function directVideoFactory() {
       const due = this.frameAt(time);
       let latest = -1;
       for (const frame of this.held.keys()) if (frame <= due && frame > latest) latest = frame;
-      if (latest > this.drawn) {
-        this.draw(this.held.get(latest), latest, true);
-        this.release((frame) => frame <= latest);
+      let remembered = -1;
+      if (this.strained) for (const frame of this.previews.keys()) if (frame <= due && frame > remembered) remembered = frame;
+      if (Math.max(latest, remembered) > this.drawn) {
+        if (latest >= remembered) this.draw(this.held.get(latest), latest, true);
+        else this.draw(this.previews.get(remembered), remembered, false);
+        this.release((frame) => frame <= this.drawn);
         this.run();
         this.video.dispatchEvent(new Event('timeupdate'));
       }
@@ -465,7 +492,13 @@ function directVideoFactory() {
     isPrimed() {
       if (this.seeking) return false;
       const { target } = this;
-      return this.drawn === target && (target + 1 >= this.table.frames.length || this.held.has(target + 1));
+      if (this.drawn !== target) return false;
+      return target + 1 >= this.table.frames.length || this.held.has(target + 1) || this.remembersFrom(target);
+    }
+
+    remembersFrom(target) {
+      return this.strained && [...this.previews.keys()]
+        .some((frame) => frame > target && frame <= target + 2 * this.framesPerPicture());
     }
 
     // Two compared videos start their clocks at the same instant.
@@ -477,6 +510,7 @@ function directVideoFactory() {
       const at = now();
       waiting.forEach((player) => {
         player.clock = { at, from: player.position };
+        if (player.strained) player.steps = new Set([...player.previews.keys()].map((frame) => player.stepAt(frame)));
         player.settle?.resolve();
         player.settle = null;
         player.emit('playing');
@@ -514,7 +548,8 @@ function directVideoFactory() {
         output: (picture) => { if (this.decoder === decoder) this.receive(picture); else picture.close(); },
         error: () => { if (this.decoder === decoder) this.fail(); },
       });
-      decoder.configure({ ...this.table.config, optimizeForLatency: true });
+      // Without optimizeForLatency: it costs a quarter to half of the speed.
+      decoder.configure(this.table.config);
       decoder.ondequeue = () => this.wake?.();
       this.decoder = decoder;
       this.expected = new Set();
@@ -529,9 +564,8 @@ function directVideoFactory() {
       this.next = null;
       if (decoder && decoder.state !== 'closed') decoder.close();
       this.release();
-      this.previews.forEach((picture) => picture.close());
-      this.previews.clear();
-      this.filled.clear();
+      this.relax();
+      this.forgetPreviews();
       this.wake?.();
     }
 
@@ -557,15 +591,18 @@ function directVideoFactory() {
       const sample = this.byTimestamp.get(picture.timestamp);
       const frame = sample ? sample.frame : -1;
       this.failures = 0;
+      this.reached = Math.max(this.reached, frame);
       this.expected.delete(sample);
       this.wake?.();
       if (frame < 0) { picture.close(); return; }
       if (!this.paused) {
         if (this.seeking && frame === this.target) {
+          if (this.strained && !this.previews.has(frame)) void this.copy(frame, picture.clone());
           this.draw(picture, frame, true);
           picture.close();
           this.showTarget();
-        } else if (this.clock ? frame > this.drawn : frame > this.target && frame <= this.target + 8) this.hold(frame, picture);
+        } else if (this.strained && this.clock) this.remember(frame, picture);
+        else if (this.clock ? frame > this.drawn && !this.isBetweenSteps(frame) : frame > this.target && frame <= this.target + 8) this.hold(frame, picture);
         else picture.close();
         return;
       }
@@ -577,6 +614,42 @@ function directVideoFactory() {
       } else if (this.dragging()) void this.preview(frame, picture);
       else if (frame > this.target && frame <= this.target + 6) this.hold(frame, picture);
       else picture.close();
+    }
+
+    // A decoder that is too slow gets further with every loop: what it managed
+    // is kept, and the next time it only fills the gaps.
+    remember(frame, picture) {
+      const step = this.stepAt(frame);
+      if (this.steps.has(step)) { picture.close(); return; }
+      this.steps.add(step);
+      const { decoder } = this;
+      void this.copy(frame, picture.clone()).then((kept) => { if (!kept && this.decoder === decoder) this.steps.delete(step); });
+      const time = this.clockTime();
+      const { time: start } = this.table.frames[frame];
+      if (frame > this.drawn && start < time + 0.12 * this.rate) this.hold(frame, picture);
+      else picture.close();
+    }
+
+    strain() {
+      const pictures = this.table.end / this.rate * PICTURES_PER_SECOND * 1.1;
+      if (this.strained || PREVIEW_BYTES / 4 / pictures < SMALLEST_PREVIEW) return;
+      this.strained = true;
+      this.forgetPreviews();
+      this.sizePreviews(pictures);
+    }
+
+    relax() {
+      if (!this.strained) return;
+      this.strained = false;
+      this.forgetPreviews();
+      this.sizePreviews(this.dragPictures);
+    }
+
+    forgetPreviews() {
+      this.previews.forEach((picture) => picture.close());
+      this.previews.clear();
+      this.filled.clear();
+      this.steps.clear();
     }
 
     hold(frame, picture) {
@@ -596,21 +669,24 @@ function directVideoFactory() {
     }
 
     async preview(frame, picture) {
-      if (!this.isWorthKeeping(frame)) { picture.close(); return; }
+      if (!this.isWorthKeeping(frame)) picture.close();
+      else if (await this.copy(frame, picture) && this.paused && this.drawn !== this.target) this.showTarget();
+    }
+
+    async copy(frame, picture) {
       const { decoder } = this;
       this.copying += 1;
       try {
         const [resizeWidth, resizeHeight] = this.previewSize;
         const copy = await createImageBitmap(picture, { resizeWidth, resizeHeight, resizeQuality: 'low' });
-        if (this.decoder !== decoder) copy.close();
-        else {
-          this.previews.get(frame)?.close();
-          this.previews.set(frame, copy);
-          this.trimPreviews();
-          if (this.paused && this.drawn !== this.target) this.showTarget();
-        }
+        if (this.decoder !== decoder) { copy.close(); return false; }
+        this.previews.get(frame)?.close();
+        this.previews.set(frame, copy);
+        this.trimPreviews();
+        return true;
       } catch {
         // One preview fewer; the picture itself is decoded again when needed.
+        return false;
       } finally {
         picture.close();
         this.copying -= 1;
@@ -646,12 +722,13 @@ function directVideoFactory() {
           return missing >= frames.length || missing > this.target + 3 ? { wait: true } : { frame: missing };
         }
         if (this.held.size >= 4) return { wait: true };
-        const start = this.frameAt(this.clockTime());
-        // After falling behind by a whole group, go on where the clock is.
-        const last = Math.max(this.drawn, ...this.held.keys());
-        const following = Math.min(frames.length - 1, last + 1);
-        if (last >= frames.length - 1) return { wait: true };
-        return { frame: frames[start].sample.group > frames[following].sample.group ? start : following };
+        let following = Math.max(this.drawn, this.reached, ...this.held.keys()) + 1;
+        if (this.strained) {
+          following = Math.max(this.drawn + 1, this.frameAt(this.clockTime()));
+          while (following < frames.length && this.steps.has(this.stepAt(following))) following += 1;
+        }
+        if (following >= frames.length) return { wait: true };
+        return { frame: this.catchUp(following) };
       }
       const { group } = frames[this.target].sample;
       const arrived = this.drawn === this.target && this.sharp;
@@ -663,6 +740,30 @@ function directVideoFactory() {
         if (groups[candidate] && !this.filled.has(candidate)) return { group: candidate };
       }
       return { wait: true };
+    }
+
+    framesPerPicture() {
+      return this.rate * this.table.frames.length / this.table.end / PICTURES_PER_SECOND;
+    }
+
+    // Too slow for this speed: leave out the rest of a group and be in time for
+    // the next one, rather than fall further behind and then leap.
+    catchUp(following) {
+      const { frames, groups } = this.table;
+      const time = this.clockTime();
+      if (following >= this.frameAt(time) - this.framesPerPicture()) return following;
+      const from = this.frameAt(time + 0.03 * this.rate);
+      for (let g = frames[following].sample.group + 1; g < groups.length; g += 1) {
+        const first = groups[g][0].frame;
+        if (first >= from && frames[first].time > time + 0.16 * this.rate) return following;
+        if (first >= from) { this.strain(); return first; }
+      }
+      return following;
+    }
+
+    // Fast playback needs many frames under way, or the decoder is never busy.
+    queueLimit() {
+      return this.clock ? Math.min(16, 4 + Math.floor(this.framesPerPicture()) * 2) : 4;
     }
 
     // Whether decoding on from here gets to that frame.
@@ -698,7 +799,7 @@ function directVideoFactory() {
         if (!job) return;
         if (!this.decoder) this.open();
         const { decoder } = this;
-        const busy = decoder.decodeQueueSize >= 4 || this.copying > 8;
+        const busy = decoder.decodeQueueSize >= this.queueLimit() || this.copying > 8;
         if (job.wait || busy) {
           await new Promise((resolve) => { this.wake = resolve; setTimeout(resolve, 12); });
           continue;
@@ -710,10 +811,14 @@ function directVideoFactory() {
             ? this.isAhead(goal)
             : this.next !== null && samples[this.next]?.group === group;
           if (!onTheWay) {
-            if (this.next !== null) await this.finishDecoding();
+            // Running on into a later H.264 group needs no pause: it starts afresh.
+            const runsOn = this.clock && this.next !== null && this.table.config.codec.startsWith('avc1')
+              && groups[group][0].position > this.next;
+            if (this.next !== null && !runsOn) await this.finishDecoding();
             if (this.decoder !== decoder) continue;
-            if (!goal || !this.held.has(goal.frame)) this.release();
+            if (!runsOn) this.release();
             this.next = groups[group][0].position;
+            this.reached = -1;
             continue; // the wish may have changed meanwhile
           }
           if (this.next >= samples.length) { await this.finishDecoding(); continue; }
