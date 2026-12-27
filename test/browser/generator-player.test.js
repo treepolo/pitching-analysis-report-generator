@@ -70,7 +70,7 @@ async function openInGenerator(projectId) {
     video: card.querySelector('[data-inline-video]'),
     settled: async () => {
       await until(() => ['ready', 'paused'].includes(runtime.lifecycle) && runtime.exactSeek === null
-        && !generator.video.seeking, 'the generator player to settle');
+        && [...card.querySelectorAll('[data-inline-video]')].every((video) => !video.seeking), 'the generator player to settle');
       await sleep(70);
     },
     click: (action) => shared(`[data-frame-action="${action}"]`).click(),

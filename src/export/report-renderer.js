@@ -48,7 +48,7 @@ const renderNext = (target) => (target
 function renderFirstCover(report, next) {
   return '<div class="cover" id="cover"><div class="pic"></div><div class="shade"></div><div class="front">'
     + '<h1><span><b>投球分析</b></span><span><b>報告</b></span></h1>'
-    + `<div class="who"><p class="name">${escapeHtml(report.playerName)}</p><p class="when">${dateParts(report).full}</p><p class="by">by <b>小樹Polo</b></p></div>`
+    + `<div class="who"><p class="name" style="--n:${Math.max(3, nameWidth(report.playerName)).toFixed(1)}">${escapeHtml(report.playerName)}</p><p class="when">${dateParts(report).full}</p><p class="by">by <b>小樹Polo</b></p></div>`
     + `</div>${next}</div>`;
 }
 

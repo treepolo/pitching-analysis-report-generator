@@ -11,11 +11,11 @@ const render = (report, sections = [{ title: '核心結論', blocks: [text('內�
 );
 const body = (html) => html.slice(html.indexOf('<body>'));
 
-test('first delivery: opens under the lid, names the player quietly and shows no count', () => {
+test('first delivery: opens under the lid, names the player under the title and shows no count', () => {
   const html = body(render({ kind: 'first', playerName: '王小明', number: 9, date: '2026-12-27' }));
   assert.match(html, /<div id="lid"/u);
   assert.match(html, /<h1><span><b>投球分析<\/b><\/span><span><b>報告<\/b><\/span><\/h1>/u);
-  assert.match(html, /<p class="name">王小明<\/p><p class="when">2026\u00a0年 12\u00a0月 27\u00a0日<\/p>/u);
+  assert.match(html, /<p class="name" style="--n:3\.0">王小明<\/p><p class="when">2026\u00a0年 12\u00a0月 27\u00a0日<\/p>/u);
   assert.doesNotMatch(html, /class="count"|class="strip"|id="ident"/u);
 });
 
