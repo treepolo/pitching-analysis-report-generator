@@ -1,1 +1,3 @@
 .pic{background-image:url(monthly-cover.jpg)}
+/* dark tones have few steps: without grain the photograph fades in with stripes */
+.shade::after{content:"";position:absolute;left:0;right:0;top:0;bottom:0;background:url(lid-grain.png) 0 0/80px;opacity:.4}
