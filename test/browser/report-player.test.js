@@ -478,7 +478,7 @@ test('report: the opening waits for the page, then plays from its first picture 
   await page.close();
   assert.equal(result.held, 0);
   assert.equal(result.moving, true);
-  assert.ok(result.lasted > 4500, `played in full: ${result.lasted}`);
+  assert.ok(result.lasted > 4800, `played in full: ${result.lasted}`);
 });
 
 test('report: pausing right after a loop restart keeps number and picture together', { skip }, async () => {

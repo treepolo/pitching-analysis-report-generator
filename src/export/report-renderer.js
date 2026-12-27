@@ -123,7 +123,7 @@ function renderSection({ id, title, blocks }, byId) {
 
 function renderLid() {
   const logo = design.logo();
-  return '<div id="lid" aria-hidden="true"><div class="slab"><div class="grain"></div>'
+  return '<div id="lid" aria-hidden="true"><div class="source"><div class="glow"></div></div><div class="slab"><div class="graze"></div><div class="bloom"></div><div class="grain"></div>'
     + `<div class="brand"><div class="dim">${logo}</div><div class="lit"><div class="sweep">${logo}</div></div></div></div></div>`;
 }
 
