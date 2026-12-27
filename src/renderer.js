@@ -1217,17 +1217,37 @@ function safeInlineMediaSourceUrl(source) {
 }
 
 // The project's file as direct-video.js reads it: only the parts it asks for.
-function inlineMediaFile(url, size) {
-  const slice = (from, to) => ({
-    arrayBuffer: async () => {
-      const end = Math.min(to, size);
-      const response = await fetch(url, { headers: { Range: `bytes=${from}-${end - 1}` } });
-      const bytes = await response.arrayBuffer();
+// A drag goes over the same parts again and again, so the latest ones are kept.
+const MOST_KEPT_BYTES = 96e6;
+const keptParts = new Map();
+let forgettingParts = 0;
+
+function readMediaPart(url, from, end) {
+  const key = `${from}-${end} ${url}`;
+  const part = keptParts.get(key) ?? {
+    size: end - from,
+    bytes: fetch(url, { headers: { Range: `bytes=${from}-${end - 1}` } }).then((response) => response.arrayBuffer()).then((bytes) => {
       if (bytes.byteLength !== end - from) throw new Error('影片檔讀取不完整。');
       return bytes;
-    },
-  });
-  return { url, size, slice };
+    }),
+  };
+  keptParts.delete(key);
+  keptParts.set(key, part);
+  part.bytes.catch(() => { if (keptParts.get(key) === part) keptParts.delete(key); });
+  let total = 0;
+  for (const { size } of keptParts.values()) total += size;
+  for (const [oldest, { size }] of keptParts) {
+    if (total <= MOST_KEPT_BYTES) break;
+    keptParts.delete(oldest);
+    total -= size;
+  }
+  clearTimeout(forgettingParts);
+  forgettingParts = setTimeout(() => keptParts.clear(), 10_000);
+  return part.bytes;
+}
+
+function inlineMediaFile(url, size) {
+  return { url, size, slice: (from, to) => ({ arrayBuffer: () => readMediaPart(url, from, Math.min(to, size)) }) };
 }
 
 function framePlayerRuntimeForCard(card) {
@@ -2415,9 +2435,10 @@ async function prepareFramePlayerCard(card, block, generation) {
       const configuredRate = PLAYBACK_RATE_DEFAULT;
       if (side === framePlayerPrimarySide(block, runtime, card)) runtime.playbackRate = configuredRate;
       setSafePlaybackRate(card, video, configuredRate);
+      const player = video.directVideo ? '順暢拖曳' : `一般播放（${video.directVideoProblem || '沒有解碼器'}）`;
       setInlineVideoStatus(sideElement, Number(metadata.fps) > 0
-        ? `影片已就緒 · ${frameCount} 幀 · ${Math.round(fps * 100) / 100} fps。`
-        : `影片已就緒 · ${frameCount} 幀（讀不到影格率，以 30 fps 估算）。`, 'loaded');
+        ? `影片已就緒 · ${frameCount} 幀 · ${Math.round(fps * 100) / 100} fps · ${player}。`
+        : `影片已就緒 · ${frameCount} 幀（讀不到影格率，以 30 fps 估算） · ${player}。`, 'loaded');
       return true;
     } catch (error) {
       setInlineVideoStatus(sideElement, `影片載入失敗：${error?.message || '來源無法播放。'}`, 'error');
@@ -2503,6 +2524,9 @@ async function toggleFramePlayer(card) {
   if (runtime.loopTransition) {
     // On its way back to the start it is still playing to the user.
     stopFramePlayer(card);
+    // One video may have started again before the other: bring all to the numbered moment.
+    void seekFramePlayerIndex(card, runtime.currentFrameIndex, { exact: false });
+    runtime.lifecycle = 'paused';
     setFramePlayerStatus(card, '已暫停。', 'loaded');
     return;
   }

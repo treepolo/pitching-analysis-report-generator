@@ -101,6 +101,7 @@ for (const [name, count, rate] of [['slow', 75, '30 fps'], ['fast', 240, '240 fp
     assert.equal(opened.total, count);
     assert.equal(opened.direct, true);
     assert.ok(opened.status.includes(rate), 'the detected frame rate is shown');
+    assert.ok(opened.status.includes('順暢拖曳'), 'the way of playing is shown');
     assert.deepEqual(await page.run(stepTwenty), twenty);
   });
 }
@@ -110,6 +111,7 @@ test('generator: without a decoder, the browser plays the file and steps are as 
   try {
     const opened = await page.run(openInGenerator, projects.fast);
     assert.equal(opened.direct, false);
+    assert.ok(opened.status.includes('一般播放（沒有解碼器）'), 'the way of playing is shown');
     assert.deepEqual(await page.run(stepTwenty), twenty);
   } finally {
     await page.run(() => { globalThis.VideoDecoder = keptDecoder; });

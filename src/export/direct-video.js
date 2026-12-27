@@ -270,16 +270,20 @@ function directVideoFactory() {
       try {
         const table = await readFrameTable(blob);
         const { supported } = await VideoDecoder.isConfigSupported(table.config);
-        if (this.attachment !== attachment || !supported || !(table.size[0] > 0 && table.size[1] > 0)) return;
+        if (this.attachment !== attachment) return;
+        if (!supported) throw new Error(`no decoder for ${table.config.codec}`);
+        if (!(table.size[0] > 0 && table.size[1] > 0)) throw new Error('no picture size');
         this.start(blob, table);
-      } catch {
+      } catch (error) {
         // The browser's own player shows this file, or reports what is wrong.
+        if (this.attachment === attachment) this.video.directVideoProblem = error?.message || String(error);
       }
     }
 
     // Makes the element an ordinary one again.
     detach() {
       this.attachment = (this.attachment || 0) + 1;
+      this.video.directVideoProblem = '';
       if (!this.active) return;
       this.settle?.reject(new DOMException('The video was replaced', 'AbortError'));
       this.leave();
