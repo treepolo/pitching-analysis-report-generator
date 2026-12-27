@@ -466,6 +466,10 @@ function renderNativeFramePlayerScript() {
         if (wasMoving) showPresentedFrame();
         updateControls();
         if (message) setStatus(message, 'loaded');
+        // Paused after a loop restart, Chromium can show one more picture without
+        // reporting it. Going to the numbered frame makes picture and number agree.
+        if (wasMoving && runtime.restarted && !isSharedSide()) void seekExact(runtime.index, false);
+        runtime.restarted = false;
       };
       const startManual = () => {
         cancelManual();
@@ -851,6 +855,7 @@ function renderNativeFramePlayerScript() {
           if (loopInput?.checked) {
             if (isIOSWebKit && !runtime.manual) void rewindIOSLoop(bounds);
             else {
+              runtime.restarted = true;
               video.currentTime = bounds.startSeek;
               if (!video.paused && !runtime.manual) void video.play().catch(() => {});
             }
@@ -895,6 +900,7 @@ function renderNativeFramePlayerScript() {
         if (loopInput?.checked) {
           if (isIOSWebKit && !runtime.manual) void rewindIOSLoop(bounds);
           else {
+            runtime.restarted = true;
             video.currentTime = bounds.startSeek;
             void video.play().catch(() => {});
           }
@@ -1066,6 +1072,8 @@ function renderNativeFramePlayerScript() {
         if (wasMoving) showPresentedFrame();
         if (message) setStatus(message, 'loaded');
         update();
+        // On a busy computer the two videos can stop apart: bring both to the numbered moment.
+        if (wasMoving && !isIOSWebKit) void seekControl(state.index, false);
       };
       const seekControl = async (target, announce = true, { bootstrap = false } = {}) => {
         if (!state.initialized && !bootstrap) {

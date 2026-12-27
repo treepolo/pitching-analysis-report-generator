@@ -480,3 +480,37 @@ test('report: the opening waits for the page, then plays from its first picture 
   assert.equal(result.moving, true);
   assert.ok(result.lasted > 4800, `played in full: ${result.lasted}`);
 });
+
+test('report: pausing right after a loop restart keeps number and picture together', { skip }, async () => {
+  const page = await openReport(['cfr-240.mp4'], single());
+  const rounds = await page.run(async () => {
+    const seen = [];
+    for (let round = 0; round < 5; round += 1) {
+      await report.goTo(222);
+      report.click('toggle');
+      await sleep(170 + round * 25);
+      report.click('toggle');
+      await report.settled();
+      seen.push(report.state());
+    }
+    return seen;
+  });
+  await page.close();
+  for (const { label, pictures } of rounds) assert.deepEqual(pictures, [label]);
+});
+
+test('report: compared videos that drifted apart while playing stop at the same moment', { skip }, async () => {
+  const page = await openReport(['cfr-240.mp4', 'cfr-240.mp4'], comparison());
+  const state = await page.run(async () => {
+    report.click('toggle');
+    await until(() => report.playing(), 'playback to start');
+    await sleep(100);
+    report.videos[1].currentTime += 0.15;
+    await sleep(80);
+    report.click('toggle');
+    await report.settled();
+    return report.state();
+  });
+  await page.close();
+  assert.deepEqual(state.pictures, [state.label, state.label]);
+});

@@ -207,3 +207,18 @@ test('generator: the cover preview is drawn, and follows the kind chosen in the 
   assert.ok(corners.title > 0.15, `the title is drawn: ${corners.title}`);
   assert.ok(corners.mid > 200, `mid-cycle check is light: ${corners.mid}`);
 });
+
+test('generator: the result of an export is visible without scrolling back', { skip }, async () => {
+  const seen = await page.run(async (project) => {
+    await openProject(project);
+    scrollTo(0, document.documentElement.scrollHeight);
+    document.querySelector('#export-report').click();
+    const status = document.querySelector('#export-status');
+    await until(() => status.dataset.state === 'completed', 'the export to finish');
+    const box = status.getBoundingClientRect();
+    return { text: status.textContent, height: box.height, inView: box.top >= 0 && box.bottom <= innerHeight };
+  }, projects.slow);
+  assert.match(seen.text, /輸出就緒/u);
+  assert.ok(seen.height > 0);
+  assert.equal(seen.inView, true);
+});
