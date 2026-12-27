@@ -46,6 +46,15 @@ const commands = {
     }
   },
   evaluate: ({ id, code }) => windows.get(id).webContents.executeJavaScript(code, true),
+  // Real mouse and keyboard input, unlike events dispatched in the page.
+  async input({ id, events }) {
+    const { webContents } = windows.get(id);
+    webContents.focus();
+    for (const event of events) {
+      webContents.sendInputEvent(event);
+      await new Promise((resolve) => setTimeout(resolve, 16));
+    }
+  },
   close({ id }) {
     windows.get(id).destroy();
     windows.delete(id);

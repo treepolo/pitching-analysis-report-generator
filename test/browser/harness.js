@@ -85,7 +85,7 @@ async function startElectron(root, environment = {}) {
   const pageFor = async (id) => {
     const run = (fn, ...args) => call('evaluate', { id, code: `(${fn})(...${JSON.stringify(args)})` });
     await run(installProbe);
-    return { run, close: () => call('close', { id }) };
+    return { run, input: (events) => call('input', { id, events }), close: () => call('close', { id }) };
   };
   return {
     openReport: async (file, options = {}) => pageFor(await call('openReport', { url: pathToFileURL(file).href, ...options })),
@@ -97,6 +97,21 @@ async function startElectron(root, environment = {}) {
     }),
   };
 }
+
+// Real input for page.input: a press at a point, a drag to the right, and typing.
+const mouse = (type, x, y) => ({
+  type, x: Math.round(x), y: Math.round(y), button: 'left', clickCount: 1, modifiers: type === 'mouseMove' ? ['leftButtonDown'] : [],
+});
+const press = ({ x, y }) => [mouse('mouseDown', x, y), mouse('mouseUp', x, y)];
+const dragRight = ({ x, y }, distance) => [
+  mouse('mouseDown', x, y),
+  ...Array.from({ length: distance }, (_, step) => mouse('mouseMove', x + step + 1, y)),
+  mouse('mouseUp', x + distance, y),
+];
+const typeKeys = (text) => [...text].flatMap((key) => {
+  const keyCode = key === '\n' ? 'Return' : key;
+  return ['keyDown', 'char', 'keyUp'].map((type) => ({ type, keyCode }));
+});
 
 // Imports fixtures exactly as the generator does and returns their asset ids.
 async function createProject(root, files, blocksFor) {
@@ -135,4 +150,4 @@ const track = (frames) => ({
   }],
 });
 
-module.exports = { FIXTURES, IPAD, createProject, createTestTemp, exportProject, skip, startElectron, track };
+module.exports = { FIXTURES, IPAD, createProject, createTestTemp, dragRight, exportProject, skip, press, startElectron, track, typeKeys };

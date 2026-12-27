@@ -141,7 +141,7 @@ test('keyboard stepping is one exact frame and playback uses video clock/rate', 
   assert.match(renderer, /if \(currentVideo\.seeking\)/u);
   assert.match(renderer, /!frameRuntime\.manualPlayback/u);
   assert.match(renderer, /unsupportedPlaybackRateError/u);
-  const unsupported = functionSlice(renderer, 'function unsupportedPlaybackRateError(', 'function formatPlaybackRate(');
+  const unsupported = functionSlice(renderer, 'function unsupportedPlaybackRateError(', 'function escapeHtml(');
   assert.doesNotMatch(unsupported, /error\?\.name === 'NotSupportedError'/u);
   assert.match(unsupported, /supported playback range/u);
   assert.match(renderer, /正在切換播放速度/u);

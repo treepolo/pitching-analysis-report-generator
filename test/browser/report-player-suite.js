@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const test = require('node:test');
 const {
-  IPAD, createProject, createTestTemp, exportProject, skip, startElectron, track,
+  IPAD, createProject, createTestTemp, dragRight, exportProject, press, skip, startElectron, track, typeKeys,
 } = require('./harness');
 
 // Every promise of the report's player, kept both by direct decoding and by the
@@ -167,6 +167,7 @@ test('report: pausing names the picture on screen and the next step moves one fr
         await sleep(120 + round * 41);
         report.click('toggle');
         await sleep(100);
+        await report.settled();
         const paused = report.state();
         report.click('next');
         await report.settled();
@@ -348,7 +349,9 @@ test('report: annotations follow the picture while a segment loops', { skip }, a
       const started = performance.now();
       while (performance.now() - started < 2000) {
         await new Promise(requestAnimationFrame);
-        seen.push(Math.abs(report.points() - 1 - pictureOf(report.videos[0])));
+        const apart = Math.abs(report.points() - 1 - pictureOf(report.videos[0]));
+        // From the last of the 21 looped frames to the first is one step, not 20.
+        seen.push(Math.min(apart, 21 - apart));
       }
       return seen;
     });
@@ -357,6 +360,44 @@ test('report: annotations follow the picture while a segment loops', { skip }, a
     assert.ok(Math.max(...distances) <= 1, `annotation was ${Math.max(...distances)} frames off`);
   }
 });
+
+for (const [name, files, blocks, options] of [
+  ['one video', ['cfr-30.mp4'], single({ loop: { enabled: true } }), {}],
+  ['compared videos', ['cfr-30.mp4', 'cfr-30.mp4'], comparison(), {}],
+  ['one video on iPad', ['cfr-30.mp4'], single({ loop: { enabled: true } }), { userAgent: IPAD }],
+]) {
+  test(`report: a speed can be typed and dragged to with a real mouse and keyboard (${name})`, { skip }, async () => {
+    const page = await openReport(files, blocks, options);
+    const at = await page.run(() => {
+      const last = (selector) => [...report.shell.querySelectorAll(selector)].pop();
+      const slider = last('[data-frame-rate]');
+      globalThis.speed = { input: last('[data-frame-rate-input]'), slider, seen: [] };
+      slider.addEventListener('input', () => speed.seen.push(Number(speed.input.value)));
+      slider.scrollIntoView({ block: 'center', behavior: 'instant' });
+      const point = (element, part) => {
+        const box = element.getBoundingClientRect();
+        return { x: box.left + box.width * part, y: box.top + box.height / 2 };
+      };
+      return { input: point(speed.input, 0.2), slider: point(slider, 0.5), toggle: point(last('[data-frame-action="toggle"]'), 0.5) };
+    });
+    const shown = () => page.run(async () => { await sleep(150); return [speed.input.value, Number(speed.slider.value).toFixed(2)]; });
+    for (const playing of [false, true]) {
+      if (playing) await page.input(press(at.toggle));
+      for (const [typed, exponent] of [['0.5', '-1.00'], ['8', '3.00'], ['12', '3.58'], ['1', '0.00']]) {
+        await page.input([...press(at.input), ...typeKeys(typed)]);
+        assert.deepEqual(await shown(), [typed, exponent], 'while typing');
+        await page.input(typeKeys('\n'));
+        assert.deepEqual(await shown(), [typed, exponent], 'after Enter');
+      }
+    }
+    await page.input(dragRight(at.slider, 150));
+    const seen = await page.run(() => speed.seen);
+    await page.close();
+    assert.ok(seen.includes(2) && seen.includes(3), `dragged past whole speeds: ${seen}`);
+    const between = new Set(seen.filter((rate) => rate > 1 && rate < 2));
+    assert.ok(between.size >= 15, `only ${[...between]} between 1 and 2`);
+  });
+}
 
 test('report: extreme slow motion advances frame by frame with a matching number', { skip }, async () => {
   const page = await openReport(['cfr-240.mp4'], single());

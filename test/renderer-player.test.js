@@ -128,8 +128,7 @@ test('document shell exposes the frozen block-editor DOM contract', () => {
   assert.match(renderer, /requestVideoFrameCallback/u);
   assert.match(renderer, /data-frame-rate/u);
   assert.match(renderer, /data-frame-rate-input/u);
-  assert.match(renderer, /PLAYBACK_RATE_MIN = 1 \/ 64/u);
-  assert.match(renderer, /PLAYBACK_RATE_MAX = 64/u);
+  assert.match(renderer, /window\.pitchingPlaybackRate/u);
   assert.match(renderer, /handleFramePlayerKeydown/u);
   assert.match(renderer, /const isArrow = event\.key === 'ArrowLeft'/u);
   assert.match(renderer, /const isSpace = event\.key === ' '/u);

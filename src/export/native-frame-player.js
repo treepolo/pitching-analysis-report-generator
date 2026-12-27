@@ -1,6 +1,7 @@
 'use strict';
 
 const { factorySource: frameClockSource } = require('../frame-clock');
+const { factorySource: playbackRateSource } = require('../playback-rate');
 
 /**
  * Standalone native-video frame-player runtime.
@@ -16,29 +17,15 @@ function renderNativeFramePlayerScript() {
   return `
   (() => {
     const { createDualFrameMap, createFrameClock, trackPresentedFrame } = (${frameClockSource})();
-    const RATE_MIN = 1 / 64;
-    const RATE_MAX = 64;
-    const RATE_DEFAULT = 1;
-    const SLIDER_MIN = -6;
-    const SLIDER_MAX = 6;
+    const {
+      RATE_DEFAULT, clampRate, showRate, sliderToRate, watchTyping,
+    } = (${playbackRateSource})();
+    watchTyping(document);
     const numberValue = (value, fallback = null) => {
       const parsed = Number(value);
       return Number.isFinite(parsed) ? parsed : fallback;
     };
     const clamp = (value, minimum, maximum) => Math.min(maximum, Math.max(minimum, value));
-    const clampRate = (value, fallback = RATE_DEFAULT) => {
-      const parsed = Number(value);
-      if (!Number.isFinite(parsed) || parsed <= 0) return fallback;
-      return clamp(parsed, RATE_MIN, RATE_MAX);
-    };
-    const rateToSlider = (value) => Math.log2(clampRate(value));
-    const sliderToRate = (value) => 2 ** clamp(numberValue(value, 0), SLIDER_MIN, SLIDER_MAX);
-    const formatRate = (value) => {
-      const normalized = clampRate(value);
-      if (normalized < 0.1) return normalized.toFixed(4);
-      if (normalized < 1) return normalized.toFixed(3);
-      return normalized.toFixed(2);
-    };
     const clockNow = () => (typeof performance !== 'undefined' && Number.isFinite(performance.now())
       ? performance.now()
       : Date.now());
@@ -212,10 +199,10 @@ function renderNativeFramePlayerScript() {
       const holdNativeRate = () => {
         try { video.playbackRate = RATE_DEFAULT; } catch {}
       };
-      const updateRateControls = () => {
+      const updateRateControls = (disabled = Boolean(rateInput?.disabled)) => {
         const displayedRate = runtime.ratePreview === null ? runtime.rate : runtime.ratePreview;
-        if (rateInput) rateInput.value = formatRate(displayedRate);
-        if (rateSlider) { rateSlider.value = String(rateToSlider(displayedRate)); paintSlider(rateSlider); }
+        showRate({ input: rateInput, slider: rateSlider, rate: displayedRate, disabled });
+        if (rateSlider) paintSlider(rateSlider);
       };
       const updateControls = () => {
         const count = frameCount();
@@ -241,11 +228,9 @@ function renderNativeFramePlayerScript() {
         if (previous) previous.disabled = count <= 0 || pending || runtime.index <= 0;
         if (next) next.disabled = count <= 0 || pending || runtime.index >= maximum;
         updateToggleControl(toggle, count <= 0 || togglePending, playbackIntentActive);
-        if (rateInput) rateInput.disabled = count <= 0 || pending;
-        if (rateSlider) rateSlider.disabled = count <= 0 || pending;
         if (resetRate) resetRate.disabled = count <= 0 || pending;
         if (loopInput) loopInput.disabled = count <= 0 || pending;
-        updateRateControls();
+        updateRateControls(count <= 0 || pending);
       };
       const syncProgress = (time = video.currentTime) => {
         if (!runtime.manual && (runtime.dragActive && video.paused)) return;
@@ -469,10 +454,9 @@ function renderNativeFramePlayerScript() {
         if (wasMoving) showPresentedFrame();
         updateControls();
         if (message) setStatus(message, 'loaded');
-        // Paused after a loop restart, Chromium can show one more picture without
-        // reporting it. Going to the numbered frame makes picture and number agree.
-        if (wasMoving && runtime.restarted && !isSharedSide()) void seekExact(runtime.index, false);
-        runtime.restarted = false;
+        // After a loop restart or on a busy computer, Chromium can show one more picture
+        // without reporting it. Going to the numbered frame makes the two agree.
+        if (wasMoving && !video.directVideo && !needsAppleCare() && !isSharedSide()) void seekExact(runtime.index, false);
       };
       const startManual = () => {
         cancelManual();
@@ -803,7 +787,7 @@ function renderNativeFramePlayerScript() {
       rateSlider?.addEventListener('pointerup', () => { if (needsAppleCare()) void endRateGesture(); });
       rateSlider?.addEventListener('pointercancel', () => { if (needsAppleCare()) void endRateGesture(); });
       rateSlider?.addEventListener('input', (event) => {
-        const rate = sliderToRate(event.target.value);
+        const rate = sliderToRate(event.target.value, event.target.clientWidth);
         if (needsAppleCare()) applyRateGesture(rate);
         else applyRate(rate);
       });
@@ -858,7 +842,6 @@ function renderNativeFramePlayerScript() {
           if (loopInput?.checked) {
             if (needsAppleCare() && !runtime.manual) void rewindIOSLoop(bounds);
             else {
-              runtime.restarted = true;
               video.currentTime = bounds.startSeek;
               if (!video.paused && !runtime.manual) void video.play().catch(() => {});
             }
@@ -903,7 +886,6 @@ function renderNativeFramePlayerScript() {
         if (loopInput?.checked) {
           if (needsAppleCare() && !runtime.manual) void rewindIOSLoop(bounds);
           else {
-            runtime.restarted = true;
             video.currentTime = bounds.startSeek;
             void video.play().catch(() => {});
           }
@@ -1015,8 +997,8 @@ function renderNativeFramePlayerScript() {
         if (previous) previous.disabled = pending || state.index <= 0;
         if (next) next.disabled = pending || state.index >= state.count - 1;
         updateToggleControl(toggle, pending || state.rateTransition || state.rateGestureActive, state.playing);
-        if (rateInput) { rateInput.value = formatRate(displayedRate); rateInput.disabled = pending; }
-        if (rateSlider) { rateSlider.value = String(rateToSlider(displayedRate)); paintSlider(rateSlider); rateSlider.disabled = pending; }
+        showRate({ input: rateInput, slider: rateSlider, rate: displayedRate, disabled: pending });
+        if (rateSlider) paintSlider(rateSlider);
         if (resetRate) resetRate.disabled = pending;
         if (loopInput) { loopInput.checked = loopEnabled(); loopInput.disabled = pending; }
       };
@@ -1313,7 +1295,7 @@ function renderNativeFramePlayerScript() {
       rateSlider?.addEventListener('pointerup', () => { if (needsAppleCare()) void endSharedRateGesture(); });
       rateSlider?.addEventListener('pointercancel', () => { if (needsAppleCare()) void endSharedRateGesture(); });
       rateSlider?.addEventListener('input', (event) => {
-        const rate = sliderToRate(event.target.value);
+        const rate = sliderToRate(event.target.value, event.target.clientWidth);
         if (needsAppleCare()) applySharedRateGesture(rate);
         else setRate(rate);
       });

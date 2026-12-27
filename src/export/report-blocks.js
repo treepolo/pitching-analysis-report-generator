@@ -204,8 +204,8 @@ function renderControls(label, loop, attributes) {
     + '<output data-frame-total>共 <b>--</b> 幀</output>'
     + `<button type="button" data-frame-action="next" disabled aria-label="下一幀" title="下一幀">${icon('m6 2 8 7-8 7z')}</button>`
     + '<div class="sub" data-frame-rate-row>'
-    + `<input data-frame-rate-input type="number" min="${PLAYBACK_RATE_MIN}" max="${PLAYBACK_RATE_MAX}" step="any" value="1.00" disabled aria-label="${name}播放速度數值">`
-    + `<input data-frame-rate type="range" min="-6" max="6" step="0.01" value="0" disabled aria-label="${name}播放速度控制條">`
+    + `<input data-frame-rate-input type="number" min="${PLAYBACK_RATE_MIN}" max="${PLAYBACK_RATE_MAX}" step="any" inputmode="decimal" value="1" disabled aria-label="${name}播放速度數值">`
+    + `<input data-frame-rate type="range" min="-6" max="6" step="any" value="0" disabled aria-label="${name}播放速度控制條">`
     + `<button type="button" data-frame-action="reset-rate" disabled aria-label="重置播放速度為 1 倍" title="重置為 1 倍">${icon('M9 3V0l5 4-5 4V5a5 5 0 1 0 5 5h2A7 7 0 1 1 9 3z')}</button>`
     + `<label><input data-frame-loop type="checkbox"${loop ? ' checked' : ''}>循環</label>`
     + '</div></div>';

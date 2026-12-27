@@ -86,30 +86,17 @@ const elements = {
   richTextLinkError: document.querySelector('[data-rich-text-link-error]'),
 };
 
-const PLAYBACK_RATE_MIN = 1 / 64;
-const PLAYBACK_RATE_MAX = 64;
-const PLAYBACK_RATE_DEFAULT = 1;
-const PLAYBACK_RATE_SLIDER_MIN = -6;
-const PLAYBACK_RATE_SLIDER_MAX = 6;
-const PLAYBACK_RATE_SLIDER_STEP = 0.01;
-
-function clampPlaybackRate(value, fallback = PLAYBACK_RATE_DEFAULT) {
-  const parsed = Number(value);
-  if (!Number.isFinite(parsed) || parsed <= 0) return fallback;
-  return Math.min(PLAYBACK_RATE_MAX, Math.max(PLAYBACK_RATE_MIN, parsed));
-}
-
-function playbackRateToSliderValue(rate) {
-  return Math.log2(clampPlaybackRate(rate));
-}
-
-function sliderValueToPlaybackRate(value) {
-  const exponent = Math.min(
-    PLAYBACK_RATE_SLIDER_MAX,
-    Math.max(PLAYBACK_RATE_SLIDER_MIN, Number(value) || 0),
-  );
-  return clampPlaybackRate(2 ** exponent);
-}
+const {
+  RATE_DEFAULT: PLAYBACK_RATE_DEFAULT,
+  RATE_MAX: PLAYBACK_RATE_MAX,
+  RATE_MIN: PLAYBACK_RATE_MIN,
+  SLIDER_MAX: PLAYBACK_RATE_SLIDER_MAX,
+  SLIDER_MIN: PLAYBACK_RATE_SLIDER_MIN,
+  clampRate: clampPlaybackRate,
+  showRate: showPlaybackRate,
+  sliderToRate: sliderValueToPlaybackRate,
+} = window.pitchingPlaybackRate;
+window.pitchingPlaybackRate.watchTyping(document);
 
 function setNativePlaybackRate(video, rate) {
   if (!video) return false;
@@ -144,13 +131,6 @@ function unsupportedPlaybackRateError(error) {
   return message.includes('playbackrate')
     || message.includes('playback rate')
     || message.includes('supported playback range');
-}
-
-function formatPlaybackRate(rate) {
-  const normalized = clampPlaybackRate(rate);
-  if (normalized < 0.1) return normalized.toFixed(4);
-  if (normalized < 1) return normalized.toFixed(3);
-  return normalized.toFixed(2);
 }
 
 function escapeHtml(value) {
@@ -1162,7 +1142,7 @@ function renderFramePlayerControls(label, { shared = false, block = null } = {})
         </div>
         <div class="inline-frame-rate-row" data-frame-rate-row>
           <input class="inline-frame-rate-input" data-frame-rate-input type="number" min="${PLAYBACK_RATE_MIN}" max="${PLAYBACK_RATE_MAX}" step="any" value="1" disabled aria-label="${escapedLabel}播放速度數值" />
-          <input class="inline-frame-rate-slider" data-frame-rate type="range" min="${PLAYBACK_RATE_SLIDER_MIN}" max="${PLAYBACK_RATE_SLIDER_MAX}" step="${PLAYBACK_RATE_SLIDER_STEP}" value="0" disabled aria-label="${escapedLabel}播放速度控制條" />
+          <input class="inline-frame-rate-slider" data-frame-rate type="range" min="${PLAYBACK_RATE_SLIDER_MIN}" max="${PLAYBACK_RATE_SLIDER_MAX}" step="any" value="0" disabled aria-label="${escapedLabel}播放速度控制條" />
           <button class="button button-quiet inline-frame-rate-reset" type="button" data-frame-action="reset-rate" disabled aria-label="重置播放速度為 1 倍" title="重置為 1 倍">↻</button>
         </div>
         ${shared ? `<div class="inline-frame-sync-row"><button class="button button-quiet" type="button" data-frame-action="sync" disabled>同步</button><output data-frame-sync-info>尚未設定同步點</output></div>
@@ -1538,14 +1518,7 @@ function updateFramePlayerControls(card) {
   }
   if (resetRate) resetRate.disabled = !rateAvailable;
   const rate = clampPlaybackRate(runtime.playbackRate);
-  if (rateSlider) {
-    rateSlider.value = String(playbackRateToSliderValue(rate));
-    rateSlider.disabled = !rateAvailable;
-  }
-  if (rateInput) {
-    rateInput.value = formatPlaybackRate(rate);
-    rateInput.disabled = !rateAvailable;
-  }
+  showPlaybackRate({ input: rateInput, slider: rateSlider, rate, disabled: !rateAvailable });
   if (syncButton) syncButton.disabled = !available || !map;
   if (syncInfo) {
     const sync = entry.block?.sync;
@@ -2791,11 +2764,11 @@ function handleFramePlayerEvent(event) {
   }
   if (target.matches('[data-frame-rate], [data-frame-rate-input]')) {
     if (!['input', 'change'].includes(event.type)) return true;
-    if (target.matches('[data-frame-rate-input]') && target.value.trim() === '') {
+    if (target.matches('[data-frame-rate-input]') && target.value.trim() === '' && event.type === 'input') {
       return true;
     }
     const rate = target.matches('[data-frame-rate]')
-      ? sliderValueToPlaybackRate(target.value)
+      ? sliderValueToPlaybackRate(target.value, target.clientWidth)
       : clampPlaybackRate(Number(target.value), framePlayerRuntimeForCard(card).playbackRate);
     applyFramePlayerRate(card, rate);
     return true;

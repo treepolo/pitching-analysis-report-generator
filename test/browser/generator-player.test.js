@@ -4,7 +4,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const test = require('node:test');
-const { createProject, createTestTemp, skip, startElectron, track } = require('./harness');
+const {
+  createProject, createTestTemp, press, skip, startElectron, track, typeKeys,
+} = require('./harness');
 
 let root;
 let electron;
@@ -89,6 +91,26 @@ for (const [name, count, rate] of [['slow', 75, '30 fps'], ['fast', 240, '240 fp
     assert.deepEqual(seen, Array.from({ length: 20 }, (_, index) => ({ label: index + 1, picture: index + 1 })));
   });
 }
+
+test('generator: a speed can be typed, also while playing', { skip }, async () => {
+  await page.run(openInGenerator, projects.slow);
+  const field = await page.run(async () => {
+    const input = generator.card.querySelector('[data-frame-rate-input]');
+    input.scrollIntoView({ block: 'center', behavior: 'instant' });
+    generator.click('toggle');
+    await sleep(100);
+    const box = input.getBoundingClientRect();
+    return { x: box.left + 15, y: box.top + box.height / 2 };
+  });
+  for (const speed of ['0.5', '2']) {
+    await page.input([...press(field), ...typeKeys(`${speed}\n`)]);
+    const taken = await page.run(() => ({
+      shown: generator.card.querySelector('[data-frame-rate-input]').value,
+      rate: framePlayerRuntimeForCard(generator.card).playbackRate,
+    }));
+    assert.deepEqual(taken, { shown: speed, rate: Number(speed) });
+  }
+});
 
 test('generator: a point clicked after pausing is stored on the picture it was clicked on', { skip }, async () => {
   await page.run(openInGenerator, projects.fast);
