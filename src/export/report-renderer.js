@@ -157,7 +157,7 @@ function renderReportHtml(reportDocument, { assetManifest = [], opening = true }
   const logo = design.logo();
   const hasPlayer = rendered.some((section) => section.html.includes('data-native-frame-player-block'));
 
-  const body = `${counted ? '' : renderLid()}<header class="bar"><a class="logo" href="#cover">${logo}</a><span id="here"></span><button type="button" id="again">重播開場</button>${hasPlayer ? '<button type="button" data-report-help-open aria-haspopup="dialog">使用教學</button>' : ''}<div id="read"></div></header>
+  const body = `${counted ? '' : renderLid()}<header class="bar"><a class="logo" href="#cover">${logo}</a><span id="here"></span>${hasPlayer ? '<button type="button" data-report-help-open aria-haspopup="dialog">使用教學</button>' : ''}<div id="read"></div></header>
 ${counted ? renderCycleCover(report, report.kind === 'monthly' ? navigation : '', next) : `${renderFirstCover(report, next)}\n${navigation}`}
 <main>${rendered.map((section) => section.html).join('\n')}</main>
 <footer><p>${CLOSING}</p><nav>${LINKS.map(([name, url]) => `<a href="${url}" target="_blank" rel="noopener noreferrer">${name}</a>`).join('')}</nav><div class="end"><span class="logo">${logo}</span></div></footer>

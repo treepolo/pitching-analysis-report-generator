@@ -35,11 +35,9 @@ test.after(async () => {
 
 // Installed in the page: drives the report the way a reader does.
 async function installReport() {
-  // Readers first tap the opening animation away; that tap is never a control.
+  // Without waiting for the opening; it has a test of its own.
   await sleep(200);
-  document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
-  document.body.click();
-  await until(() => !document.documentElement.classList.contains('open'), 'the opening animation to close');
+  document.documentElement.classList.remove('open', 'hold');
   const shell = document.querySelector('[data-native-frame-player-block]');
   shell.scrollIntoView({ block: 'center', behavior: 'instant' });
   const control = (selector) => shell.querySelector(selector);
@@ -107,7 +105,7 @@ function reportFramesLikeWebKit() {
   };
 }
 
-async function openReport(files, blocksFor, { before, everything = false, ...options } = {}) {
+async function openReport(files, blocksFor, { before, everything = false, opening = false, ...options } = {}) {
   const { project } = await createProject(root, files, blocksFor);
   const file = await exportProject(root, project);
   const setup = [before, decoding === 'browser' && (() => { delete globalThis.VideoDecoder; })].filter(Boolean);
@@ -116,6 +114,7 @@ async function openReport(files, blocksFor, { before, everything = false, ...opt
   const html = await fs.readFile(file, 'utf8');
   await fs.writeFile(file, html.replace('<head>', () => `<head><script>${setup.map((run) => `(${run})();`).join('')}</script>`));
   const page = await electron.openReport(file, options);
+  if (opening) return page;
   await page.run(installReport);
   const direct = await page.run(() => report.videos.every((video) => video.directVideo === true));
   assert.equal(direct, decoding === 'direct' && !files.includes('unknown-timing.webm'), 'the videos are shown the way this suite is about');
@@ -467,28 +466,6 @@ test('report: a clip without readable timing still plays', { skip }, async () =>
   assert.deepEqual([result.label, ...result.pictures], [1, 1]);
 });
 
-test('report: the tap that ends the opening does nothing else, and it can be replayed', { skip }, async () => {
-  const page = await openReport(['cfr-30.mp4'], single());
-  const result = await page.run(async () => {
-    const opening = () => document.documentElement.classList.contains('open');
-    const link = document.querySelector('.list a');
-    let followed = 0;
-    link.addEventListener('click', () => { followed += 1; });
-    const tap = () => {
-      link.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
-      link.click();
-    };
-    document.querySelector('#again').click();
-    const replayed = opening();
-    tap();
-    const afterFirstTap = [opening(), followed];
-    tap();
-    return { replayed, afterFirstTap, afterSecondTap: followed };
-  });
-  await page.close();
-  assert.deepEqual(result, { replayed: true, afterFirstTap: [false, 0], afterSecondTap: 1 });
-});
-
 test('report: keys never reach the player while the tutorial is open', { skip }, async () => {
   const page = await openReport(['cfr-30.mp4'], single());
   const result = await page.run(async () => {
@@ -509,26 +486,35 @@ test('report: keys never reach the player while the tutorial is open', { skip },
   assert.deepEqual(result, { whileOpen: 10, afterClosing: 11 });
 });
 
-test('report: the opening waits for the page, then plays from its first picture to its end', { skip }, async () => {
-  const page = await openReport(['cfr-30.mp4'], single());
+test('report: the opening plays from its first picture to its end, whatever the reader does', { skip }, async () => {
+  const page = await openReport(['cfr-30.mp4'], single(), { opening: true });
   const result = await page.run(async () => {
     const root = document.documentElement;
-    const lid = document.querySelector('.slab');
-    const time = () => lid.getAnimations()[0].currentTime;
-    root.classList.add('open', 'hold');
-    await sleep(300);
-    const held = time();
-    document.querySelector('#again').click();
+    const opening = () => root.classList.contains('open');
+    const link = document.querySelector('.list a');
+    let followed = 0;
+    link.addEventListener('click', (event) => { event.preventDefault(); followed += 1; });
+    const { currentTime } = document.querySelector('.slab').getAnimations()[0];
+    await until(() => !root.classList.contains('hold'), 'the opening to start');
     const started = performance.now();
     await sleep(500);
-    const moving = time() > 0;
-    await until(() => !root.classList.contains('open'), 'the opening to end');
-    return { held, moving, lasted: performance.now() - started };
+    link.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    link.click();
+    link.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    const wheel = new WheelEvent('wheel', { deltaY: 300, bubbles: true, cancelable: true });
+    link.dispatchEvent(wheel);
+    const during = [opening(), followed, wheel.defaultPrevented];
+    await until(() => !opening(), 'the opening to end');
+    const lasted = performance.now() - started;
+    link.click();
+    return { currentTime, during, lasted, after: followed, buttons: document.querySelector('#again') };
   });
   await page.close();
-  assert.equal(result.held, 0);
-  assert.equal(result.moving, true);
+  assert.equal(result.currentTime, 0);
+  assert.deepEqual(result.during, [true, 0, true]);
   assert.ok(result.lasted > 4800, `played in full: ${result.lasted}`);
+  assert.equal(result.after, 1);
+  assert.equal(result.buttons, null);
 });
 
 test('report: pausing right after a loop restart keeps number and picture together', { skip }, async () => {

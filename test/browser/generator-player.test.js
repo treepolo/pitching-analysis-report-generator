@@ -38,6 +38,12 @@ test.before(async () => {
   projects = {
     slow: (await createProject(root, ['cfr-30.mp4'], single())).project.id,
     fast: (await createProject(root, ['cfr-240.mp4'], single())).project.id,
+    compared: (await createProject(root, ['cfr-240.mp4', 'cfr-240.mp4'], ([left, right]) => [{
+      id: 'video', type: 'comparisonVideo', label: 'Videos', left: { mediaAssetId: left, segmentUnit: 'frames' }, right: { mediaAssetId: right, segmentUnit: 'frames' },
+    }])).project.id,
+    looped: (await createProject(root, ['cfr-240.mp4', 'cfr-240.mp4'], ([left, right]) => [{
+      id: 'video', type: 'comparisonVideo', label: 'Videos', loop: { enabled: true }, commonSegment: { in: 60, out: 120 }, left: { mediaAssetId: left, segmentUnit: 'frames' }, right: { mediaAssetId: right, segmentUnit: 'frames' },
+    }])).project.id,
     unknown: (await createProject(root, ['unknown-timing.webm'], single())).project.id,
     old240: old240.project.id,
   };
@@ -56,41 +62,152 @@ async function openInGenerator(projectId) {
   await openProject(projectId);
   const card = document.querySelector('[data-frame-player]');
   const runtime = framePlayerRuntimeForCard(card);
+  // Of a comparison, the controls of both sides together.
+  const shared = (selector) => [...card.querySelectorAll(selector)].find((item) => !item.closest('[data-frame-side-controls]'));
   globalThis.generator = {
     card,
+    shared,
     video: card.querySelector('[data-inline-video]'),
     settled: async () => {
       await until(() => ['ready', 'paused'].includes(runtime.lifecycle) && runtime.exactSeek === null
         && !generator.video.seeking, 'the generator player to settle');
       await sleep(70);
     },
-    click: (action) => card.querySelector(`[data-frame-action="${action}"]`).click(),
+    click: (action) => shared(`[data-frame-action="${action}"]`).click(),
     state: () => ({
-      label: Number(card.querySelector('[data-frame-current], [data-frame-position]').textContent.match(/\d+/u)[0]) - 1,
+      label: Number(shared('[data-frame-current], [data-frame-position]').textContent.match(/\d+/u)[0]) - 1,
       picture: pictureOf(generator.video),
     }),
   };
   await generator.settled();
-  return { total: framePlayerFrameCount(blockForEditorCard(card).block, runtime, card), status: card.textContent };
+  return { direct: generator.video.directVideo === true, total: framePlayerFrameCount(blockForEditorCard(card).block, runtime, card), status: card.textContent };
 }
+
+// Steps and drags show the numbered picture, with both ways of playing a file.
+async function stepTwenty() {
+  const states = [];
+  for (let step = 0; step < 20; step += 1) {
+    generator.click('next');
+    await generator.settled();
+    states.push(generator.state());
+  }
+  return states;
+}
+const twenty = Array.from({ length: 20 }, (_, index) => ({ label: index + 1, picture: index + 1 }));
 
 for (const [name, count, rate] of [['slow', 75, '30 fps'], ['fast', 240, '240 fps']]) {
   test(`generator: every step shows the numbered picture (${rate})`, { skip }, async () => {
     const opened = await page.run(openInGenerator, projects[name]);
     assert.equal(opened.total, count);
+    assert.equal(opened.direct, true);
     assert.ok(opened.status.includes(rate), 'the detected frame rate is shown');
-    const seen = await page.run(async () => {
-      const states = [];
-      for (let step = 0; step < 20; step += 1) {
-        generator.click('next');
-        await generator.settled();
-        states.push(generator.state());
-      }
-      return states;
-    });
-    assert.deepEqual(seen, Array.from({ length: 20 }, (_, index) => ({ label: index + 1, picture: index + 1 })));
+    assert.deepEqual(await page.run(stepTwenty), twenty);
   });
 }
+
+test('generator: without a decoder, the browser plays the file and steps are as exact', { skip }, async () => {
+  await page.run(() => { globalThis.keptDecoder = globalThis.VideoDecoder; delete globalThis.VideoDecoder; });
+  try {
+    const opened = await page.run(openInGenerator, projects.fast);
+    assert.equal(opened.direct, false);
+    assert.deepEqual(await page.run(stepTwenty), twenty);
+  } finally {
+    await page.run(() => { globalThis.VideoDecoder = keptDecoder; });
+  }
+});
+
+for (const name of ['fast', 'compared']) {
+  test(`generator: the picture follows the finger, ends under it and plays on (${name})`, { skip }, async () => {
+    const opened = await page.run(openInGenerator, projects[name]);
+    assert.equal(opened.direct, true);
+    const result = await page.run(async () => {
+      const { card } = generator;
+      const videos = [...card.querySelectorAll('[data-inline-video]')];
+      const timeline = generator.shared('[data-frame-timeline]');
+      const shown = videos.map(() => new Set());
+      const send = (type, frame) => {
+        timeline.value = String(frame);
+        timeline.dispatchEvent(type === 'change' || type === 'input' ? new Event(type, { bubbles: true })
+          : new PointerEvent(type, { bubbles: true, pointerId: 1, isPrimary: true }));
+      };
+      send('pointerdown', 0);
+      for (let step = 1; step <= 60; step += 1) {
+        send('input', Math.round(190 * Math.sin(step / 60 * Math.PI * 0.75)));
+        await new Promise(requestAnimationFrame);
+        videos.forEach((video, side) => shown[side].add(pictureOf(video)));
+      }
+      const target = Number(timeline.value);
+      send('pointerup', target);
+      send('change', target);
+      await generator.settled();
+      const ended = { target, label: generator.state().label, pictures: videos.map(pictureOf) };
+      generator.click('toggle');
+      await until(() => generator.state().label > target + 5, 'playback to go on from there');
+      generator.click('toggle');
+      await generator.settled();
+      return { ...ended, shown: shown.map((side) => side.size), paused: { label: generator.state().label, pictures: videos.map(pictureOf) } };
+    });
+    assert.ok(result.shown.every((count) => count >= 15), `${result.shown} pictures on the way`);
+    assert.ok(result.target > 0);
+    assert.ok(result.pictures.every((picture) => picture === result.target && picture === result.label), JSON.stringify(result));
+    assert.ok(result.paused.pictures.every((picture) => picture === result.paused.label), JSON.stringify(result.paused));
+  });
+}
+
+test('generator: one side of fast clips stops on its last frame and stays usable', { skip }, async () => {
+  await page.run(openInGenerator, projects.compared);
+  const result = await page.run(async () => {
+    const { card, video } = generator;
+    const side = card.querySelector('[data-frame-side-controls]');
+    const timeline = side.querySelector('[data-frame-timeline]');
+    timeline.value = '225';
+    timeline.dispatchEvent(new Event('change', { bubbles: true }));
+    await generator.settled();
+    side.querySelector('[data-frame-action="toggle"]').click();
+    await until(() => !video.paused, 'the side to play');
+    await until(() => video.paused, 'the side to stop');
+    await generator.settled();
+    const label = () => Number(side.querySelector('[data-frame-current]').textContent.match(/\d+/u)[0]) - 1;
+    const stopped = [label(), pictureOf(video)];
+    side.querySelector('[data-frame-action="previous"]').click();
+    await generator.settled();
+    return { stopped, stepped: [label(), pictureOf(video)] };
+  });
+  assert.deepEqual(result, { stopped: [239, 239], stepped: [238, 238] });
+});
+
+test('generator: compared videos in a short loop pause whenever asked, and together', { skip }, async () => {
+  await page.run(openInGenerator, projects.looped);
+  const rounds = await page.run(async () => {
+    const { card, click, settled, state } = generator;
+    const videos = [...card.querySelectorAll('[data-inline-video]')];
+    const seen = [];
+    for (let round = 0; round < 16; round += 1) {
+      click('toggle');
+      await sleep(230 + round * 9); // around the first return to the start
+      click('toggle');
+      await sleep(150);
+      await settled();
+      seen.push({ label: state().label, pictures: videos.map(pictureOf), playing: videos.some((video) => !video.paused) });
+    }
+    return seen;
+  });
+  for (const { label, pictures, playing } of rounds) {
+    assert.equal(playing, false);
+    assert.deepEqual(pictures, [label + 60, label + 60]);
+  }
+});
+
+test('generator: videos of a closed project leave nothing behind', { skip }, async () => {
+  await page.run(openInGenerator, projects.fast);
+  const left = await page.run(async (other) => {
+    const { video } = generator;
+    await openProject(other);
+    await until(() => !video.directVideo, 'the old player to be given up');
+    return { canvas: video.parentElement?.querySelector('[data-direct-picture]') ?? null, active: video.directVideo };
+  }, projects.slow);
+  assert.deepEqual(left, { canvas: null, active: false });
+});
 
 test('generator: a speed can be typed, also while playing', { skip }, async () => {
   await page.run(openInGenerator, projects.slow);

@@ -61,7 +61,7 @@ test('preload exposes only validated frame-cache requests and contract responses
 
 test('renderer leaves frame-cache transport to export and uses the browser video surface for playback', () => {
   assert.match(renderer, /resolveMediaSource\(state\.activeProject\.id, assetId\)/u);
-  assert.match(renderer, /video\.src = safeInlineMediaSourceUrl\(source\)/u);
+  assert.match(renderer, /const sourceUrl = safeInlineMediaSourceUrl\(source\)/u);
   assert.match(renderer, /requestAnimationFrame/u);
   assert.match(renderer, /video\.fastSeek/u);
   assert.doesNotMatch(renderer, /frameCacheAdapter|readFrameCache|prepareFrameCache|getFrameSource/u);

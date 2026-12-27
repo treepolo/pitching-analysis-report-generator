@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: file:; media-src 'self' file:; object-src 'none'; base-uri 'none'; form-action 'self'" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: file:; media-src 'self' file:; connect-src file:; object-src 'none'; base-uri 'none'; form-action 'self'" />
     <title>投球分析報告</title>
     <link rel="stylesheet" href="./styles.css" />
     <link rel="stylesheet" href="./annotations.css" />
@@ -181,6 +181,7 @@
     <script src="./export-kind-preference.js"></script>
     <script src="./frame-clock.js"></script>
     <script src="./playback-rate.js"></script>
+    <script src="./export/direct-video.js"></script>
     <script src="./renderer.js"></script>
     <script src="./annotation-playhead.js"></script>
     <script src="./annotations.js"></script>

@@ -1,20 +1,22 @@
 'use strict';
 
 /**
- * Plays the videos of a single-file report with the device's own decoder
- * (WebCodecs) instead of the browser's player, so that the picture follows the
- * finger and every playback speed works the same way.
+ * Plays videos with the device's own decoder (WebCodecs) instead of the
+ * browser's player, so that the picture follows the finger and every playback
+ * speed works the same way. Used by single-file reports, which carry a copy of
+ * the function below, and by the generator, which loads this file.
  *
  * A <video> keeps its interface: this script takes over currentTime, play(),
  * playbackRate and the like on the element itself and draws on a canvas above
- * it. The report's controls and annotations therefore need not know. Without a
+ * it. The controls and annotations therefore need not know. Without a
  * decoder, or if it fails, the element simply goes on as an ordinary <video>.
  *
- * The function below runs in the report. It must not use anything outside it,
+ * The function below must not use anything outside it,
  * and must not contain a tag, which a parser could take for a real one.
  */
 function directVideoFactory() {
   const EDGE_SECONDS = 0.0002;
+  const PLAYER = '[data-native-frame-player-block],[data-inline-video-block]'; // report, generator
   // iPhones and iPads end a page that takes too much memory, without a warning.
   // Elsewhere only Chromium tells how much there is.
   const IS_APPLE_MOBILE = /iPad|iPhone|iPod/u.test(navigator.userAgent)
@@ -260,16 +262,41 @@ function directVideoFactory() {
       };
     }
 
-    // Called with the unpacked file before the element gets its source.
+    // Called with the file before the element gets its source: a Blob, or
+    // anything with its size and slice() and a url.
     async attach(blob) {
+      this.detach();
+      const { attachment } = this;
       try {
         const table = await readFrameTable(blob);
         const { supported } = await VideoDecoder.isConfigSupported(table.config);
-        if (!supported || !(table.size[0] > 0 && table.size[1] > 0)) return;
+        if (this.attachment !== attachment || !supported || !(table.size[0] > 0 && table.size[1] > 0)) return;
         this.start(blob, table);
       } catch {
         // The browser's own player shows this file, or reports what is wrong.
       }
+    }
+
+    // Makes the element an ordinary one again.
+    detach() {
+      this.attachment = (this.attachment || 0) + 1;
+      if (!this.active) return;
+      this.settle?.reject(new DOMException('The video was replaced', 'AbortError'));
+      this.leave();
+      for (const id of this.callbacks.keys()) this.requestNative?.(id);
+    }
+
+    leave() {
+      this.sleep();
+      clearTimeout(this.resting);
+      cancelAnimationFrame(this.ticking);
+      this.active = false;
+      this.video.directVideo = false;
+      this.observer?.disconnect();
+      this.canvas?.remove();
+      this.canvas = null;
+      this.settle = null;
+      this.video.style.aspectRatio = '';
     }
 
     start(blob, table) {
@@ -309,7 +336,7 @@ function directVideoFactory() {
         pumping: false,
       });
       const longest = Math.max(...table.groups.map((group) => group.length));
-      const sides = this.video.closest('[data-native-frame-player-block]')?.querySelectorAll('video').length || 1;
+      const sides = this.video.closest(PLAYER)?.querySelectorAll('video').length || 1;
       this.sides = sides;
       this.budget = Math.min(MOST_PREVIEW_BYTES, PREVIEW_BYTES / sides);
       this.stride = Math.max(IS_SMALL && sides > 1 ? 2 : 1, Math.floor(table.frames.length / 450));
@@ -326,7 +353,7 @@ function directVideoFactory() {
           else this.restLater();
         }, { rootMargin: '100% 0px' });
         // Both sides of a comparison belong together.
-        this.observer.observe(this.video.closest('[data-native-frame-player-block]') || this.video);
+        this.observer.observe(this.video.closest(PLAYER) || this.video);
       }
       this.emit('loadedmetadata', 'loadeddata', 'canplay');
     }
@@ -570,7 +597,7 @@ function directVideoFactory() {
 
     // Two compared videos start their clocks at the same instant.
     startTogether() {
-      const block = this.video.closest('[data-native-frame-player-block]');
+      const block = this.video.closest(PLAYER);
       const waiting = players.filter((player) => player.active && !player.paused && !player.clock
         && (player === this || (block && block.contains(player.video))));
       if (!waiting.every((player) => player.isPrimed())) { this.run(); return; }
@@ -659,19 +686,14 @@ function directVideoFactory() {
       const { blob, video, position, paused } = this;
       const time = this.clock ? this.time() : position;
       const { rate, settle } = this;
-      cancelAnimationFrame(this.ticking);
-      this.active = false;
-      video.directVideo = false;
-      this.observer?.disconnect();
-      this.canvas?.remove();
-      video.style.aspectRatio = '';
+      this.leave();
       video.addEventListener('loadedmetadata', () => {
         for (const id of this.callbacks.keys()) this.requestNative?.(id);
         video.playbackRate = Math.min(16, Math.max(0.0625, rate));
         video.currentTime = time;
         if (!paused) video.play().then(settle?.resolve, settle?.reject);
       }, { once: true });
-      video.src = URL.createObjectURL(blob);
+      video.src = blob.url || URL.createObjectURL(blob);
     }
 
     receive(picture) {
@@ -1002,10 +1024,15 @@ function directVideoFactory() {
   const players = [];
   function takeOver(videos) {
     if (typeof VideoDecoder !== 'function') return;
-    videos.forEach((video) => {
+    // The generator replaces its elements while it runs.
+    for (let i = players.length - 1; i >= 0; i -= 1) {
+      if (!players[i].video.isConnected) players.splice(i, 1)[0].detach();
+    }
+    videos.filter((video) => !video.attachDirectVideo).forEach((video) => {
       const player = new DirectVideo(video);
       players.push(player);
       video.attachDirectVideo = (blob) => player.attach(blob);
+      video.detachDirectVideo = () => player.detach();
     });
   }
   return { readFrameTable, takeOver };
@@ -1016,4 +1043,5 @@ function renderDirectVideoScript(selector) {
   return `(${directVideoFactory})().takeOver([...document.querySelectorAll('${selector}')]);`;
 }
 
-module.exports = Object.freeze({ directVideoFactory, renderDirectVideoScript });
+if (typeof module === 'object') module.exports = Object.freeze({ directVideoFactory, renderDirectVideoScript });
+else window.pitchingDirectVideo = directVideoFactory();

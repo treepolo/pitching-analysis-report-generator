@@ -1261,6 +1261,11 @@ function renderNativeFramePlayerScript() {
         if (operation !== state.operationSerial) return;
         if (!actions.every((action) => action.runtime.playing || action.runtime.manual)) { state.playing = false; update(); }
       };
+      // On its way back to the start of a loop it is still playing to the reader.
+      const pressToggle = () => {
+        if (state.loopTransition) stop('已暫停。');
+        else void togglePlayback();
+      };
       const syncProgress = () => {
         // While paused the control position is the truth; each side only shows it.
         const map = mapping(); if (!map || !state.playing || state.manual) { update(); return; }
@@ -1284,7 +1289,7 @@ function renderNativeFramePlayerScript() {
       });
       previous?.addEventListener('click', () => { if (!previous.disabled) void seekControl(state.index - 1); });
       next?.addEventListener('click', () => { if (!next.disabled) void seekControl(state.index + 1); });
-      toggle?.addEventListener('click', () => { if (!toggle.disabled) void togglePlayback(); });
+      toggle?.addEventListener('click', () => { if (!toggle.disabled) pressToggle(); });
       resetRate?.addEventListener('click', () => {
         if (resetRate.disabled) return;
         if (needsAppleCare()) void commitSharedRate(RATE_DEFAULT);
@@ -1346,7 +1351,7 @@ function renderNativeFramePlayerScript() {
       });
       block.__nativeFramePlayerActions = {
         step: (direction) => { void seekControl(state.index + direction); },
-        toggle: () => { void togglePlayback(); },
+        toggle: pressToggle,
         stop: (message) => stop(message),
         // Frames of one side that the shared controls can reach.
         sideFrameRange: (i) => { const map = mapping(); return map ? { start: map.starts[i], end: map.ends[i] } : null; },

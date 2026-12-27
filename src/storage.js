@@ -1031,6 +1031,7 @@ function createProjectStore(projectRoot, { boundaryRoot = null } = {}) {
       relativePath,
       sourcePath: realSource,
       sourceRole: asset.normalizedReference?.relativePath ? 'normalized' : 'source',
+      byteSize: candidateStat.size,
     };
   }
 

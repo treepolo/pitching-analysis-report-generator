@@ -153,6 +153,6 @@ test('document shell exposes the frozen block-editor DOM contract', () => {
 test('renderer source never constructs a media URL from a filesystem path', () => {
   assert.doesNotMatch(renderer, /path\.(join|resolve|normalize)\(/u);
   assert.doesNotMatch(renderer, /file:\/\//u);
-  assert.match(renderer, /video\.src = safeInlineMediaSourceUrl\(source\)/u);
+  assert.match(renderer, /const sourceUrl = safeInlineMediaSourceUrl\(source\)/u);
   assert.doesNotMatch(renderer, /video\.src = source\.sourceUrl/u);
 });

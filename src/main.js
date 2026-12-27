@@ -460,6 +460,7 @@ function registerIpc() {
       relativePath: resolved.relativePath,
       sourceRole: resolved.sourceRole,
       sourceUrl: pathToFileURL(resolved.sourcePath).href,
+      byteSize: resolved.byteSize,
     };
   });
   ipcMain.handle('frame-cache:prepare', (event, payload) => invokeFrameCacheOperation(

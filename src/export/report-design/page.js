@@ -25,12 +25,12 @@
 
   // The opening is CSS only. It waits on its first picture (hold) until the page
   // has loaded and frames come steadily, or a big report would skip parts of it.
-  // A tap or key ends it, and that tap does nothing else.
-  let timer = 0;
-  let endedByTap = false;
+  // It plays to its end; until then taps, keys and scrolling do nothing.
   const opening = () => root.classList.contains('open');
-  const stop = () => { clearTimeout(timer); root.classList.remove('open', 'hold'); };
-  const start = () => { root.classList.add('open'); root.classList.remove('hold'); timer = setTimeout(stop, openingTime); };
+  const start = () => {
+    root.classList.remove('hold');
+    setTimeout(() => root.classList.remove('open'), openingTime);
+  };
   const wait = (time) => new Promise((resolve) => { setTimeout(resolve, time); });
   const loaded = () => new Promise((resolve) => {
     if (document.readyState === 'complete') resolve();
@@ -49,25 +49,18 @@
     };
     requestAnimationFrame(frame);
   });
-  addEventListener('pointerdown', () => { endedByTap = opening(); stop(); }, true);
-  addEventListener('keydown', stop, true);
-  addEventListener('click', (event) => {
-    if (!endedByTap) return;
-    endedByTap = false;
-    event.preventDefault();
-    event.stopPropagation();
-  }, true);
+  for (const type of ['pointerdown', 'click', 'keydown', 'wheel', 'touchmove']) {
+    addEventListener(type, (event) => {
+      if (!opening() || (type === 'keydown' && !/^(?: |Enter|Tab|Arrow|Page|Home|End)/u.test(event.key))) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }, { capture: true, passive: false });
+  }
   if (opening()) {
     Promise.race([Promise.all([loaded(), document.fonts?.ready]), wait(4000)])
       .then(steadyFrames)
       .then(() => { if (opening() && root.classList.contains('hold')) start(); });
   }
-  document.querySelector('#again').addEventListener('click', () => {
-    stop();
-    scrollTo({ top: 0, behavior: 'instant' });
-    void root.offsetWidth;
-    start();
-  });
 
   const cover = document.querySelector('.cover');
   const here = document.querySelector('#here');

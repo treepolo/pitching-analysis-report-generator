@@ -1216,6 +1216,20 @@ function safeInlineMediaSourceUrl(source) {
   return parsed.href;
 }
 
+// The project's file as direct-video.js reads it: only the parts it asks for.
+function inlineMediaFile(url, size) {
+  const slice = (from, to) => ({
+    arrayBuffer: async () => {
+      const end = Math.min(to, size);
+      const response = await fetch(url, { headers: { Range: `bytes=${from}-${end - 1}` } });
+      const bytes = await response.arrayBuffer();
+      if (bytes.byteLength !== end - from) throw new Error('影片檔讀取不完整。');
+      return bytes;
+    },
+  });
+  return { url, size, slice };
+}
+
 function framePlayerRuntimeForCard(card) {
   let runtime = state.framePlayerByCard.get(card);
   if (!runtime) {
@@ -1509,8 +1523,9 @@ function updateFramePlayerControls(card) {
   if (previous) previous.disabled = !available || index <= 0;
   if (next) next.disabled = !available || index >= maxIndex;
   if (toggle) {
-    const playing = runtime.playing;
-    toggle.disabled = !available || runtime.rateTransition;
+    // Also on the way back to the start of a loop, or a pause at that moment is lost.
+    const playing = runtime.playing || Boolean(runtime.loopTransition);
+    toggle.disabled = !runtime.loopTransition && (!available || runtime.rateTransition);
     toggle.textContent = playing ? '⏸' : '▶';
     toggle.setAttribute('aria-pressed', playing ? 'true' : 'false');
     toggle.setAttribute('aria-label', playing ? '暫停' : '播放');
@@ -2347,6 +2362,7 @@ async function prepareFramePlayerCard(card, block, generation) {
     if (video) {
       cancelPendingVideoSeek(runtime, video);
       video.pause();
+      video.detachDirectVideo?.();
       video.removeAttribute('src');
       video.load();
     }
@@ -2371,7 +2387,12 @@ async function prepareFramePlayerCard(card, block, generation) {
       if (generation !== state.inlineGeneration || !card.isConnected) return false;
       const metadata = asset.metadata || {};
       const fps = Number(metadata.fps) > 0 ? Number(metadata.fps) : 30;
-      await new Promise((resolve, reject) => {
+      const sourceUrl = safeInlineMediaSourceUrl(source);
+      window.pitchingDirectVideo?.takeOver([video]);
+      await video.attachDirectVideo?.(inlineMediaFile(sourceUrl, Number(source.byteSize)));
+      if (generation !== state.inlineGeneration || !card.isConnected) return false;
+      // Decoded directly, a video needs no source; the browser would load it once more.
+      if (!video.directVideo) await new Promise((resolve, reject) => {
         const onLoaded = () => { cleanup(); resolve(); };
         const onError = () => { cleanup(); reject(new Error('影片無法播放。')); };
         const cleanup = () => {
@@ -2380,7 +2401,7 @@ async function prepareFramePlayerCard(card, block, generation) {
         };
         video.addEventListener('loadedmetadata', onLoaded, { once: true });
         video.addEventListener('error', onError, { once: true });
-        video.src = safeInlineMediaSourceUrl(source);
+        video.src = sourceUrl;
         video.preload = 'auto';
         video.load();
       });
@@ -2479,6 +2500,12 @@ async function playFramePlayer(card, { fromRateTransition = false } = {}) {
 async function toggleFramePlayer(card) {
   const runtime = framePlayerRuntimeForCard(card);
   const entry = blockForEditorCard(card);
+  if (runtime.loopTransition) {
+    // On its way back to the start it is still playing to the user.
+    stopFramePlayer(card);
+    setFramePlayerStatus(card, '已暫停。', 'loaded');
+    return;
+  }
   if (!framePlayerReady(entry.block, runtime, card)
     || runtime.lifecycle === 'idle' || runtime.lifecycle === 'loading'
     || runtime.lifecycle === 'error' || runtime.exactSeek !== null || runtime.rateTransition) {
@@ -2501,6 +2528,8 @@ async function toggleFramePlayer(card) {
       await playFramePlayer(card);
     } else {
       stopFramePlayer(card);
+      // On a busy computer the two videos can stop apart: bring both to the numbered moment.
+      if (videos.length > 1 && runtime.settling) void seekFramePlayerIndex(card, runtime.currentFrameIndex, { exact: false });
       runtime.lifecycle = 'paused';
       setFramePlayerStatus(card, '已暫停。', 'loaded');
     }
@@ -2827,7 +2856,9 @@ function enforceInlinePlaybackBounds(block, side, video, { starting = false, run
     video.currentTime = startSeek;
     return;
   }
-  if (end === null || end <= start || current < end - 0.005) return;
+  // Resting on the last frame is inside. At high frame rates that position is
+  // closer to the end than the allowance for a clock that stops short of it.
+  if (end === null || end <= start || current < Math.max(end - 0.005, endSeek + 0.0005)) return;
   if (config.loop?.enabled === true) {
     video.currentTime = startSeek;
     if (!starting && !video.paused) void video.play().catch(() => {});
@@ -2886,7 +2917,7 @@ function syncFramePlayerProgress(card, block, side, video) {
       if (position < -1 || position >= map.count) {
         if (commonLoopEnabled(block) && !runtime.loopTransition) {
           runtime.loopTransition = true;
-          void seekFramePlayerIndex(card, 0, { exact: true, status: false }).then(() => playFramePlayer(card)).finally(() => { runtime.loopTransition = false; });
+          void seekFramePlayerIndex(card, 0, { exact: true, status: false }).then((ready) => (ready ? playFramePlayer(card) : null)).catch(() => {}).finally(() => { runtime.loopTransition = false; });
         } else if (!commonLoopEnabled(block)) {
           stopFramePlayer(card);
           setFramePlayerStatus(card, '雙側影片已離開共同播放區間。', 'loaded');
@@ -3001,7 +3032,7 @@ function bindInlineVideoRuntime(card, block, side, video) {
       if (frameRuntime.playing) {
         if (commonLoopEnabled(current) && !frameRuntime.loopTransition) {
           frameRuntime.loopTransition = true;
-          void seekFramePlayerIndex(card, 0, { exact: true, status: false }).then(() => playFramePlayer(card)).finally(() => { frameRuntime.loopTransition = false; });
+          void seekFramePlayerIndex(card, 0, { exact: true, status: false }).then((ready) => (ready ? playFramePlayer(card) : null)).catch(() => {}).finally(() => { frameRuntime.loopTransition = false; });
         } else if (!commonLoopEnabled(current)) {
           stopFramePlayer(card);
           setFramePlayerStatus(card, '雙側影片已離開共同播放區間。', 'loaded');

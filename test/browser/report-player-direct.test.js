@@ -287,6 +287,33 @@ test('direct: a slow decoder shows compared videos up to their end, in every loo
   }
 });
 
+test('direct: compared videos in a short loop go on, and pause whenever asked', { skip }, async () => {
+  const page = await openReport(['cfr-240.mp4', 'cfr-240.mp4'], comparison({ loop: { enabled: true }, commonSegment: { in: 60, out: 120 } }));
+  const { looping, rounds } = await page.run(async () => {
+    report.click('toggle');
+    await sleep(1200);
+    const looping = report.playing();
+    report.click('toggle');
+    await report.settled();
+    const rounds = [];
+    for (let round = 0; round < 16; round += 1) {
+      report.click('toggle');
+      await sleep(230 + round * 9); // around the first return to the start
+      report.click('toggle');
+      await sleep(150);
+      await report.settled();
+      rounds.push(report.state());
+    }
+    return { looping, rounds };
+  });
+  await page.close();
+  assert.equal(looping, true);
+  for (const { label, pictures, playing } of rounds) {
+    assert.equal(playing, false);
+    assert.deepEqual(pictures, [label + 60, label + 60]);
+  }
+});
+
 test('direct: the highest speed still loops, and pausing it names the picture', { skip }, async () => {
   const page = await openReport(['cfr-30.mp4'], single({ loop: { enabled: true } }));
   const result = await page.run(async () => {

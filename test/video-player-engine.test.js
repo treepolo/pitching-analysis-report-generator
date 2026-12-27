@@ -15,7 +15,7 @@ test('desktop playback has one renderer-owned media pipeline and no native child
   assert.doesNotMatch(preload, /nativePlayer|native-player|NATIVE_PLAYER/u);
   assert.doesNotMatch(renderer, /nativePlayer|native-frame-player|native-player-surface|Media Foundation|HWND|EVR/u);
   assert.match(preload, /frameCache: frameCacheApi/u);
-  assert.match(renderer, /video\.src = safeInlineMediaSourceUrl\(source\)/u);
+  assert.match(renderer, /const sourceUrl = safeInlineMediaSourceUrl\(source\)/u);
 });
 
 test('the frame engine owns latest-target scrubbing, exact release seeking, and native video playback', () => {
