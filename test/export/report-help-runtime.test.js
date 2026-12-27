@@ -1,37 +1,19 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const fs = require('node:fs/promises');
-const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 
 const {
   HELP_ITEMS,
-  helpCss,
   helpMarkup,
   helpScript,
-  injectReportHelpHtml,
 } = require('../../src/export/report-help-runtime');
-
-const repositoryRoot = path.resolve(__dirname, '..', '..');
 
 test('report help runtime compiles as browser JavaScript', () => {
   const script = helpScript().match(/<script data-report-help-runtime>\s*([\s\S]*?)\s*<\/script>/u)?.[1];
   assert.ok(script);
   assert.doesNotThrow(() => new vm.Script(script));
-});
-
-test('help component owns inset dialog and floating-trigger geometry without owning product skin', () => {
-  const css = helpCss();
-  assert.match(css, /\.report-help-trigger\{[^}]*position:fixed[^}]*top:auto[^}]*right:16px[^}]*bottom:16px/u);
-  assert.match(css, /@media\(max-width:720px\)\{\.report-help-trigger\{[^}]*right:8px[^}]*bottom:8px/u);
-  assert.match(css, /\.report-help-backdrop\{[^}]*padding:5vh 6vw/u);
-  assert.match(css, /\.report-help-dialog\{[^}]*width:min\(940px,88vw\)[^}]*max-height:84vh/u);
-  assert.match(css, /\.report-help-header\{[^}]*position:relative[^}]*padding:24px 28px 18px/u);
-  assert.doesNotMatch(css, /#[0-9a-f]{3,8}|linear-gradient|box-shadow:/iu);
-  assert.doesNotMatch(css, /\.report-help-dialog\{[^}]*width:100vw/u);
-  assert.doesNotMatch(css, /\.report-help-dialog\{[^}]*height:100vh/u);
 });
 
 test('clicking outside the help panel and pressing Escape close the help', () => {
@@ -54,8 +36,6 @@ test('help modal blocks report playback shortcuts while it is open', () => {
 test('help content includes every control and shortcut explanation', () => {
   const markup = helpMarkup();
   assert.equal(HELP_ITEMS.length, 12);
-  assert.match(markup, /data-report-help-open/u);
-  assert.match(markup, /報告播放器使用教學/u);
   assert.match(markup, /data-report-help-preview/u);
   for (let number = 1; number <= 12; number += 1) {
     assert.match(markup, new RegExp(`data-report-help-item="${number}"`, 'u'));
@@ -101,19 +81,15 @@ test('tutorial mode targets real controls and provides persistent text guidance'
 });
 
 test('tutorial markers stay outside real controls and use compact clickable badges', () => {
-  const css = helpCss();
   const script = helpScript();
-  assert.match(css, /\.report-help-preview-marker\{[^}]*width:20px[^}]*height:20px/u);
-  assert.match(css, /\.report-help-live-marker\{[^}]*width:20px[^}]*height:20px[^}]*pointer-events:auto/u);
-  assert.match(css, /\.report-help-live-marker\.is-current\{width:24px;height:24px\}/u);
   assert.match(script, /return \{ x: rect\.left \+ \(rect\.width \/ 2\), y: rect\.top - 12 \}/u);
   assert.doesNotMatch(script, /return \{ x: rect\.right, y: rect\.top \}/u);
 });
 
-test('help runtime follows timeline and speed thumbs without a post-render refinement', async () => {
+test('help runtime follows timeline and speed thumbs', () => {
   const script = helpScript();
   assert.match(script, /function sliderMarkerPoint\(slider\)/u);
-  assert.match(script, /const thumbHalfWidth = slider\.matches\?\.\('\[data-frame-timeline\]'\) \? 6 : 4/u);
+  assert.match(script, /const thumbHalfWidth = 3;/u);
   assert.match(script, /guide\?\.number === 3/u);
   assert.match(script, /const controls = target\?\.closest\?\.\('\[data-frame-controls\]'\)/u);
   assert.match(script, /const timeline = controls\?\.querySelector\?\.\('\[data-frame-timeline\]'\)/u);
@@ -124,8 +100,6 @@ test('help runtime follows timeline and speed thumbs without a post-render refin
   assert.match(script, /document\.addEventListener\('timeupdate', refreshDynamicMarker, true\)/u);
   assert.match(script, /document\.addEventListener\('seeked', refreshDynamicMarker, true\)/u);
   assert.doesNotMatch(script, /MutationObserver/u);
-  const renderer = await fs.readFile(path.join(repositoryRoot, 'src', 'export', 'report-renderer.js'), 'utf8');
-  assert.doesNotMatch(renderer, /report-help-marker-refinement|injectReportHelpMarkerRefinement/u);
 });
 
 test('tutorial mode has direct exit and full-guide actions', () => {
@@ -133,16 +107,4 @@ test('tutorial mode has direct exit and full-guide actions', () => {
   assert.match(script, /tutorialStop\.addEventListener\('click', stopTutorial\)/u);
   assert.match(script, /tutorialFull\?\.addEventListener\('click', \(\) => openHelp/u);
   assert.match(script, /if \(event\.key === 'Escape' && tutorialActive\)/u);
-});
-
-test('help is injected at the start of body so its capture handler owns modal shortcuts first', () => {
-  const base = '<html><head></head><body><main>report</main><script>window.player=true;</script></body></html>';
-  const html = injectReportHelpHtml(base);
-  assert.match(html, /data-report-help-style/u);
-  assert.match(html, /data-report-help-open/u);
-  assert.match(html, /data-report-help-backdrop/u);
-  assert.match(html, /data-report-help-runtime/u);
-  assert.match(html, /data-report-help-tutorial/u);
-  assert.ok(html.indexOf('data-report-help-runtime') < html.indexOf('<main>report</main>'));
-  assert.ok(html.indexOf('data-report-help-runtime') < html.indexOf('window.player=true'));
 });

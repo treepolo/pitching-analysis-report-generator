@@ -137,7 +137,7 @@ test('exports a portable report folder whose only payload is one self-contained 
   assert.equal(result.zipPath, null);
   assert.equal(result.zip, null);
   assert.equal(result.validation.valid, true);
-  assert.equal(result.singleHtml.inlinedAssetCount, 3);
+  assert.equal(result.singleHtml.inlinedAssetCount, 1);
   assert.deepEqual(result.singleHtml.unusedAssets, []);
   assert.equal(result.manifest.format, 'pitching-analysis-report-single-html');
   assert.equal(result.manifest.packaging.kind, 'single-html');
@@ -155,7 +155,6 @@ test('exports a portable report folder whose only payload is one self-contained 
   assert.match(html, /const decodeBase64Blob = async/u);
   assert.doesNotMatch(html, /data:video\/mp4;base64,/u);
   assert.match(html, /data:image\/jpeg;base64,/u);
-  assert.match(html, /data:image\/webp;base64,/u);
   assert.doesNotMatch(html, /src="videos\//u);
   assert.doesNotMatch(html, /poster="images\//u);
   assert.doesNotMatch(html, /url\(["']?images\//u);

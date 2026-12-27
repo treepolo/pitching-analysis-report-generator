@@ -4,6 +4,7 @@ const crypto = require('node:crypto');
 const { constants: fsConstants } = require('node:fs');
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const { localDate, nextNumber, normalizeReportDetails, startingSections } = require('./report-details');
 const { upgradeFrameNumbers } = require('./frame-number-upgrade');
 const { readVideoTiming } = require('./media/video-timing');
 const {
@@ -38,6 +39,7 @@ const PROJECT_FIELDS = new Set([
   'id',
   'displayName',
   'reportTitle',
+  'report',
   'safeName',
   'filesystemName',
   'createdAt',
@@ -650,6 +652,7 @@ function normalizeProjectRecord(value, projectRoot, expectedId = null) {
     id,
     displayName: safeDisplayName(value.displayName),
     reportTitle: safeOptionalText(value.reportTitle, 'Report title', 160),
+    report: normalizeReportDetails(value.report),
     safeName: id,
     filesystemName: id,
     createdAt: safeTimestamp(value.createdAt, 'createdAt'),
@@ -805,6 +808,7 @@ function createProjectStore(projectRoot, { boundaryRoot = null } = {}) {
         projects.push({
           id: project.id,
           displayName: project.displayName,
+          report: project.report,
           updatedAt: project.updatedAt,
           lastOpenedAt: project.lastOpenedAt,
           sectionCount: project.sections.length,
@@ -820,28 +824,26 @@ function createProjectStore(projectRoot, { boundaryRoot = null } = {}) {
     });
   }
 
-  async function createProject(displayName) {
+  async function createProject(displayName, { kind = 'first', playerName = '' } = {}) {
     const cleanName = safeDisplayName(displayName);
     await ensureProjectsRoot();
 
     const projectId = `${slugFromName(cleanName)}-${crypto.randomUUID().slice(0, 8)}`;
     const now = new Date().toISOString();
-    const sections = [
-      { id: 'basic', title: '基本資料', blocks: [{ id: 'basic-text', type: 'rich-text', content: '' }] },
-      { id: 'summary', title: '核心結論摘要', blocks: [{ id: 'summary-text', type: 'rich-text', content: '' }] },
-      { id: 'priorities', title: '優先處理項目', blocks: [{ id: 'priorities-text', type: 'rich-text', content: '' }] },
-    ];
+    const report = normalizeReportDetails({ kind, playerName, date: localDate() });
+    report.number = nextNumber(await listProjects(), { id: projectId, displayName: cleanName, report });
     const project = normalizeProjectRecord({
       schemaVersion: 1,
       id: projectId,
       displayName: cleanName,
       reportTitle: null,
+      report,
       safeName: projectId,
       filesystemName: projectId,
       createdAt: now,
       updatedAt: now,
       lastOpenedAt: now,
-      sections,
+      sections: startingSections(report.kind),
       media: [],
       exportSettings: { lastOutputPath: null },
       recoveryMetadata: null,

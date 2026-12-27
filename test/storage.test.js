@@ -426,3 +426,19 @@ test('does not list or open a project directory symlink', async (t) => {
     await fs.rm(outsideRoot, { recursive: true, force: true });
   }
 });
+
+test('mid-cycle and monthly reports share one count per player, and each kind starts with its own sections', async () => {
+  const root = await fs.mkdtemp(path.join(testRoot, 'report-count-'));
+  const store = createProjectStore(root);
+  const first = await store.createProject('小明 首次', { kind: 'first', playerName: '小明' });
+  const mid = await store.createProject('小明 十二月中', { kind: 'mid', playerName: '小明' });
+  const monthly = await store.createProject('小明 十二月', { kind: 'monthly', playerName: '小明' });
+  const other = await store.createProject('小華', { kind: 'mid' });
+  assert.deepEqual([first, mid, monthly, other].map(({ report }) => report.number), [1, 1, 2, 1]);
+  assert.deepEqual(mid.sections.map(({ title }) => title), ['上次要改的', '這次看到的', '下次之前']);
+  assert.match(mid.report.date, /^\d{4}-\d{2}-\d{2}$/u);
+
+  await store.saveProject({ id: mid.id, report: { ...mid.report, number: 7 } });
+  assert.equal((await store.readProject(mid.id)).report.number, 7);
+  assert.equal((await store.createProject('小明 一月', { kind: 'monthly', playerName: '小明' })).report.number, 8);
+});

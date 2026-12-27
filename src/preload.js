@@ -443,7 +443,9 @@ ipcRenderer.on('app:flush-before-close', async () => {
 
 contextBridge.exposeInMainWorld('pitchingApp', Object.freeze({
   listProjects: () => ipcRenderer.invoke('project:list'),
-  createProject: (displayName) => ipcRenderer.invoke('project:create', assertDisplayName(displayName)),
+  createProject: (displayName, { kind, playerName } = {}) => ipcRenderer.invoke(
+    'project:create', assertDisplayName(displayName), { kind, playerName },
+  ),
   openProject: (projectId) => ipcRenderer.invoke('project:open', assertProjectId(projectId)),
   saveProject: (project) => ipcRenderer.invoke('project:save', assertProjectPayload(project)),
   pickTextFile: () => ipcRenderer.invoke('project:pick-text'),

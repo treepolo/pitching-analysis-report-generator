@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const vm = require('node:vm');
-const { collectAnnotationPayload, injectAnnotationReportHtml } = require('../src/export/annotation-report-runtime');
+const { annotationReaderScript, collectAnnotationPayload } = require('../src/export/annotation-report-runtime');
 
 test('maps annotation data to rendered video block indexes without counting text or empty video blocks', () => {
   const payload = collectAnnotationPayload({
@@ -19,12 +19,8 @@ test('maps annotation data to rendered video block indexes without counting text
   assert.ok(payload[1].sides.left);
 });
 
-test('injects a self-contained reader overlay runtime only when annotations exist', () => {
-  const base = '<html><head></head><body><figure class="report-video"></figure></body></html>';
-  const unchanged = injectAnnotationReportHtml(base, { sections: [{ blocks: [{ type: 'singleVideo' }] }] });
-  assert.equal(unchanged, base);
-
-  const html = injectAnnotationReportHtml(base, {
+test('the reader overlay runtime is self-contained and escapes track names', () => {
+  const html = annotationReaderScript(collectAnnotationPayload({
     sections: [{ blocks: [{
       type: 'singleVideo',
       mediaAssetId: 'video-a',
@@ -33,8 +29,7 @@ test('injects a self-contained reader overlay runtime only when annotations exis
         tracks: [{ id: 'ball', name: '</script><b>球</b>', color: '#ff0000', points: [{ frame: 1, x: .2, y: .3 }] }],
       },
     }] }],
-  });
-  assert.match(html, /data-annotation-reader-style/u);
+  }));
   assert.match(html, /data-annotation-reader-runtime/u);
   assert.match(html, /showPoints/u);
   assert.match(html, /showLines/u);
@@ -48,13 +43,13 @@ test('injects a self-contained reader overlay runtime only when annotations exis
 });
 
 test('reader mounts annotation controls into the canonical player controls instead of above the video', () => {
-  const html = injectAnnotationReportHtml('<html><head></head><body></body></html>', {
+  const html = annotationReaderScript(collectAnnotationPayload({
     sections: [{ blocks: [{
       type: 'singleVideo',
       mediaAssetId: 'video-a',
       annotations: { tracks: [{ id: 'a', name: 'A', points: [{ frame: 1, x: .1, y: .2 }] }] },
     }] }],
-  });
+  }));
   assert.match(html, /controls\.dataset\.annotationControlsFor = sideName/u);
   assert.match(html, /sideName === 'single'/u);
   assert.match(html, /side\.querySelector\('\[data-frame-controls\]'\)/u);

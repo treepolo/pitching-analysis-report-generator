@@ -403,9 +403,9 @@ function registerIpc() {
     assertTrustedSender(event);
     return projectStore.listProjects();
   });
-  ipcMain.handle('project:create', (event, displayName) => {
+  ipcMain.handle('project:create', (event, displayName, details) => {
     assertTrustedSender(event);
-    return projectStore.createProject(displayName);
+    return projectStore.createProject(displayName, details);
   });
   ipcMain.handle('project:open', (event, projectId) => {
     assertTrustedSender(event);

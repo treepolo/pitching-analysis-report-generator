@@ -1,30 +1,181 @@
 'use strict';
 
-const base = require('./report-renderer-base');
-const { injectAnnotationReportHtml } = require('./annotation-report-runtime');
-const { injectAnnotationNavigationHtml } = require('./annotation-navigation-runtime');
-const { injectReportHelpHtml } = require('./report-help-runtime');
-const { injectReportLayoutRefinement } = require('./report-layout-refinement');
-const { injectReportMobileShellRefinement } = require('./report-mobile-shell-refinement');
-const { injectReportTitleAlignmentRefinement } = require('./report-title-alignment-refinement');
-const { injectReportFixedHeaderRuntime } = require('./report-fixed-header-runtime');
-const { injectReportEntryIntro } = require('./report-entry-intro');
+const { ExportValidationError, validateReferencedVideoAssetReferences } = require('./asset-paths');
+const { toReportDocument } = require('../report-contract');
+const { KIND_LABELS, isCounted } = require('../report-details');
+const { annotationReaderScript, collectAnnotationPayload } = require('./annotation-report-runtime');
+const { navigationScript } = require('./annotation-navigation-runtime');
+const { renderNativeFramePlayerScript } = require('./native-frame-player');
+const { escapeHtml, renderMedia } = require('./report-blocks');
+const design = require('./report-design');
+const { helpMarkup, helpScript } = require('./report-help-runtime');
+const { headingLines, renderText } = require('./report-text');
+const { LOCKED_VIEWPORT, iosRangeDragScript, mobileZoomLockScript } = require('./report-touch-runtime');
 
-function renderReportHtml(reportDocument, options = {}) {
-  const portable = base.toPortableReportDocument(reportDocument);
-  let html = base.renderReportHtml(portable, options);
-  html = injectAnnotationReportHtml(html, portable);
-  html = injectAnnotationNavigationHtml(html, portable);
-  html = injectReportHelpHtml(html);
-  html = injectReportLayoutRefinement(html);
-  html = injectReportMobileShellRefinement(html);
-  html = injectReportTitleAlignmentRefinement(html);
-  html = injectReportFixedHeaderRuntime(html);
-  html = injectReportEntryIntro(html);
-  return html;
+const CLOSING = '希望我的洞察，能在閣下追求卓越的路上幫上忙。';
+const LINKS = [
+  ['Instagram', 'https://www.instagram.com/treepolooo/'],
+  ['方格子 vocus', 'https://vocus.cc/user/@treepolooo'],
+  ['YouTube', 'https://www.youtube.com/@treepolo'],
+];
+const LONG_NAME = 8;
+const MAX_STRIP_MARKS = 99;
+
+// Wide characters count 1, letters and digits about 0.6.
+const nameWidth = (name) => [...name].reduce((sum, character) => sum + (character.codePointAt(0) < 256 ? 0.6 : 1), 0);
+
+function dateParts(report) {
+  const [year, month, day] = (report.date ?? '').split('-').map(Number);
+  const [periodYear, periodMonth] = (report.period ?? report.date ?? '').split('-').map(Number);
+  const spaced = (...parts) => parts.join('\u00a0');
+  return {
+    full: day ? spaced(year, '年 ') + spaced(month, '月 ') + spaced(day, '日') : '',
+    short: day ? spaced(month, '月 ') + spaced(day, '日') : '',
+    period: periodMonth ? spaced(periodYear, '年 ') + spaced(periodMonth, '月') : '',
+  };
 }
 
-module.exports = {
-  ...base,
-  renderReportHtml,
-};
+function renderNavigation(sections) {
+  if (sections.length === 0) return '';
+  return `<nav class="list" aria-label="段落">${sections.map(({ id, title }) => `<a href="#${id}">${escapeHtml(title)}</a>`).join('')}</nav>`;
+}
+
+function renderFirstCover(report) {
+  return '<div class="cover" id="cover"><div class="pic"></div><div class="shade"></div><div class="front">'
+    + '<h1><span><b>投球分析</b></span><span><b>報告</b></span></h1>'
+    + `<div class="who"><p class="name">${escapeHtml(report.playerName)}</p><p class="when">${dateParts(report).full}</p><p class="by">by <b>小樹Polo</b></p></div>`
+    + '</div></div>';
+}
+
+function renderCycleCover(report, navigation) {
+  const { playerName, number, kind } = report;
+  const { period, short } = dateParts(report);
+  const long = [...playerName].length > LONG_NAME;
+  const strip = number > MAX_STRIP_MARKS ? '' : `<div class="strip" aria-hidden="true">${
+    Array.from({ length: number }, (_, index) => `<i class="on" style="--i:${(index / number * 2.5).toFixed(2)}"></i>`).join('')
+  }</div>`;
+  return '<div class="cover" id="cover">'
+    + (kind === 'monthly' ? '<div class="pic"></div><div class="shade"></div>' : '')
+    + `<div class="who"><p class="kind">${KIND_LABELS[kind]}</p>`
+    + `<h1${long ? ' class="long"' : ''} style="--n:${Math.max(3, nameWidth(playerName)).toFixed(1)}">${escapeHtml(playerName)}</h1>`
+    + '<p class="by">投球分析報告 by <b>小樹Polo</b></p></div>'
+    + `<div class="nth"><p class="count">第<b>${number}</b>次</p><p class="when"><b>${period}</b><span>${short}</span></p>${strip}</div>`
+    + `${navigation}</div>`;
+}
+
+function renderSection({ id, title, blocks }, byId) {
+  const rows = [[]];
+  let started = false;
+  let numbered = false;
+  let media = false;
+  for (const block of blocks) {
+    const figure = renderMedia(block, byId);
+    if (figure) {
+      media = true;
+      rows.push(figure, []);
+      continue;
+    }
+    let text = '';
+    const close = () => {
+      if (text) rows.at(-1).push(`<div class="t${started ? '' : ' first'}">${text}</div>`);
+      if (text) started = true;
+      text = '';
+    };
+    for (const group of renderText(block)) {
+      if (group.type === 'facts') {
+        close();
+        rows.at(-1).push(group.html);
+        started = true;
+      } else {
+        if (group.type === 'ol') numbered = true;
+        text += group.html;
+      }
+    }
+    close();
+  }
+  if (!started && !media) return '';
+
+  const lines = headingLines(title);
+  const longest = Math.max(3.4, ...lines.map((line) => [...line].length));
+  // A title too long for one line wraps at a readable size instead of shrinking.
+  const long = longest > 10;
+  const heading = title
+    ? `<h2${long ? ' class="long"' : ''} style="--c:${Math.min(longest, 10)}">${lines.map((line) => `<span>${escapeHtml(line)}</span>`).join('')}</h2>`
+    : '';
+  const body = rows.map((row, index) => {
+    if (typeof row === 'string') return row;
+    const column = row.length > 0 ? `<div class="col">${row.join('')}</div>` : '';
+    return (index === 0 && heading) || column ? `<div class="row">${index === 0 ? heading : ''}${column}</div>` : '';
+  }).join('');
+  // A numbered list is what the player has to do: it gets the coloured page.
+  return `<section id="${id}"${numbered && !media ? ' class="go"' : ''}>${body}</section>`;
+}
+
+function renderLid() {
+  const logo = design.logo();
+  return '<div id="lid" aria-hidden="true"><div class="slab"><div class="under"></div><div class="leak"></div><div class="graze"></div>'
+    + `<div class="grain"></div><div class="edge"></div><div class="brand"><div class="dim">${logo}</div><div class="lit">${logo}</div></div></div></div>`;
+}
+
+function headingCharacters(body) {
+  const parts = [...body.matchAll(/<(h1|h2|h3|strong|dd|nav|p class="(?:kind|name|count|when)")\b[^>]*>([\s\S]*?)<\/(?:h1|h2|h3|strong|dd|nav|p)>/gu)];
+  const text = parts.map((match) => match[2].replace(/<[^>]+>/gu, '')).join('');
+  return `${text.replace(/&(amp|lt|gt|quot|#39);/gu, '')}&<>"'0123456789${CLOSING}`;
+}
+
+function renderReportHtml(reportDocument, { assetManifest = [] } = {}) {
+  if (reportDocument === null || typeof reportDocument !== 'object' || Array.isArray(reportDocument)) {
+    throw new ExportValidationError('Report document is required');
+  }
+  if (!Array.isArray(reportDocument.sections)) {
+    throw new ExportValidationError('Report document sections must be an array');
+  }
+  const { schemaVersion, sections, report } = toReportDocument(reportDocument);
+  const { manifest } = validateReferencedVideoAssetReferences({ sections }, assetManifest);
+  const byId = new Map(manifest.map((asset) => [asset.id, asset]));
+
+  const rendered = sections
+    .map((section, index) => ({ ...section, id: `section-${index + 1}` }))
+    .map((section) => ({ ...section, html: renderSection(section, byId) }))
+    .filter((section) => section.html);
+  const navigation = renderNavigation(rendered.filter((section) => section.title));
+  const counted = isCounted(report.kind);
+  const annotations = collectAnnotationPayload({ sections });
+  const logo = design.logo();
+  const hasPlayer = rendered.some((section) => section.html.includes('data-native-frame-player-block'));
+
+  const body = `${counted ? '' : renderLid()}<header class="bar"><a class="logo" href="#cover">${logo}</a><span id="here"></span><button type="button" id="again">重播開場</button>${hasPlayer ? '<button type="button" data-report-help-open aria-haspopup="dialog">使用教學</button>' : ''}<div id="read"></div></header>
+${counted ? renderCycleCover(report, report.kind === 'monthly' ? navigation : '') : `${renderFirstCover(report)}\n${navigation}`}
+<main>${rendered.map((section) => section.html).join('\n')}</main>
+<footer><p>${CLOSING}</p><nav>${LINKS.map(([name, url]) => `<a href="${url}" target="_blank" rel="noopener noreferrer">${name}</a>`).join('')}</nav><div class="end"><span class="logo">${logo}</span></div></footer>
+${report.kind === 'monthly' ? `<div id="ident" aria-hidden="true"><span class="logo">${logo}</span></div>` : ''}${hasPlayer ? helpMarkup() : ''}`;
+  const scripts = [
+    `<script>\n${design.pageScript()}</script>`,
+    // Before the player, so an open tutorial gets the keys first.
+    ...(hasPlayer ? [helpScript(), `<script>\n${renderNativeFramePlayerScript()}\n</script>`] : []),
+    ...(annotations.length > 0 ? [annotationReaderScript(annotations), navigationScript(annotations)] : []),
+    ...(hasPlayer ? [iosRangeDragScript()] : []),
+    mobileZoomLockScript(),
+  ].join('\n');
+  const title = `${report.playerName} ${counted ? `${KIND_LABELS[report.kind]} 第 ${report.number} 次` : '投球分析報告'} by 小樹Polo`;
+
+  return `<!doctype html>
+<html lang="zh-Hant" class="top ${report.kind}" data-opening="${design.openingTime(report.kind)}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="${LOCKED_VIEWPORT}">
+<meta name="report-schema-version" content="${escapeHtml(schemaVersion)}">
+<title>${escapeHtml(title)}</title>
+<style>
+${design.renderStyles(report.kind, headingCharacters(body))}</style>
+<script>if(!matchMedia('(prefers-reduced-motion:reduce)').matches)document.documentElement.classList.add('open')</script>
+</head>
+<body>
+${body}
+${scripts}
+</body>
+</html>
+`;
+}
+
+module.exports = { renderReportHtml, toPortableReportDocument: toReportDocument };

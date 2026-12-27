@@ -34,9 +34,11 @@ test.after(async () => {
 async function installReport() {
   // Readers first tap the opening animation away; that tap is never a control.
   await sleep(200);
+  document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
   document.body.click();
-  await until(() => !document.querySelector('[data-report-entry-intro]'), 'the opening animation to close');
+  await until(() => !document.documentElement.classList.contains('open'), 'the opening animation to close');
   const shell = document.querySelector('[data-native-frame-player-block]');
+  shell.scrollIntoView({ block: 'center', behavior: 'instant' });
   const control = (selector) => shell.querySelector(selector);
   globalThis.report = {
     shell,
@@ -413,4 +415,46 @@ test('report: a clip without readable timing still plays', { skip }, async () =>
   });
   await page.close();
   assert.deepEqual([result.label, ...result.pictures], [1, 1]);
+});
+
+test('report: the tap that ends the opening does nothing else, and it can be replayed', { skip }, async () => {
+  const page = await openReport(['cfr-30.mp4'], single());
+  const result = await page.run(async () => {
+    const opening = () => document.documentElement.classList.contains('open');
+    const link = document.querySelector('.list a');
+    let followed = 0;
+    link.addEventListener('click', () => { followed += 1; });
+    const tap = () => {
+      link.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+      link.click();
+    };
+    document.querySelector('#again').click();
+    const replayed = opening();
+    tap();
+    const afterFirstTap = [opening(), followed];
+    tap();
+    return { replayed, afterFirstTap, afterSecondTap: followed };
+  });
+  await page.close();
+  assert.deepEqual(result, { replayed: true, afterFirstTap: [false, 0], afterSecondTap: 1 });
+});
+
+test('report: keys never reach the player while the tutorial is open', { skip }, async () => {
+  const page = await openReport(['cfr-30.mp4'], single());
+  const result = await page.run(async () => {
+    await report.goTo(10);
+    report.shell.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    const press = async (key) => {
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key, code: key, bubbles: true, cancelable: true }));
+      await report.settled();
+    };
+    document.querySelector('[data-report-help-open]').click();
+    await press('ArrowRight');
+    const whileOpen = report.label();
+    await press('Escape');
+    await press('ArrowRight');
+    return { whileOpen, afterClosing: report.label() };
+  });
+  await page.close();
+  assert.deepEqual(result, { whileOpen: 10, afterClosing: 11 });
 });

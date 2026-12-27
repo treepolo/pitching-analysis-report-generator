@@ -42,7 +42,6 @@ test('renders escaped text, inline styles, and relative media paths into self-co
     ],
   });
 
-  assert.match(html, /<style data-report-canonical-theme>/u);
   assert.match(html, /&lt;Pitching &amp; Review&gt;/u);
   assert.match(html, /Safe &lt;script&gt;alert\(1\)&lt;\/script&gt; &amp; text/u);
   assert.match(html, /src="videos\/pitch%20clip\.mp4"/u);
@@ -54,10 +53,9 @@ test('renders escaped text, inline styles, and relative media paths into self-co
   assert.doesNotMatch(html, /id="summary"|id="media"/u);
   assert.doesNotMatch(html, /<script\s+src=/iu);
   assert.doesNotMatch(html, /\bfetch\s*\(/iu);
-  assert.doesNotMatch(html, /https?:\/\//iu);
   const inlineScripts = [...html.matchAll(/<script>\s*([\s\S]*?)\s*<\/script>/g)].map((match) => match[1]);
-  assert.equal(inlineScripts.length, 1);
-  assert.doesNotThrow(() => new vm.Script(inlineScripts[0]));
+  assert.equal(inlineScripts.length, 3);
+  inlineScripts.forEach((script) => assert.doesNotThrow(() => new vm.Script(script)));
 
   const references = extractHtmlAssetReferences(html);
   assert.deepEqual(
@@ -85,7 +83,7 @@ test('removes the single-video source-title row while keeping dual-video side ti
   }, {
     assetManifest: [{ id: 'pitch', kind: 'video', relativePath: 'videos/pitch.mp4' }],
   });
-  assert.doesNotMatch(singleHtml, /<div class="portable-player-side-heading">/u);
+  assert.doesNotMatch(singleHtml, /來源標題/u);
   assert.match(singleHtml, /data-player-side="single"/u);
 
   const dualHtml = renderReportHtml({
@@ -104,8 +102,8 @@ test('removes the single-video source-title row while keeping dual-video side ti
       { id: 'right', kind: 'video', relativePath: 'videos/right.mp4' },
     ],
   });
-  assert.match(dualHtml, /<div class="portable-player-side-heading"><h3>正面<\/h3><\/div>/u);
-  assert.match(dualHtml, /<div class="portable-player-side-heading"><h3>側面<\/h3><\/div>/u);
+  assert.match(dualHtml, /<h3>正面<\/h3>/u);
+  assert.match(dualHtml, /<h3>側面<\/h3>/u);
 });
 
 test('renders independent video playback, loop, and comparison layout settings into portable controls', () => {
@@ -167,7 +165,6 @@ test('renders independent video playback, loop, and comparison layout settings i
     ],
   });
 
-  assert.match(html, /data-portable-player/iu);
   assert.match(html, /data-native-frame-player-block/iu);
   assert.match(html, /data-player-layout="stacked"/u);
   assert.match(html, /data-segment-in="1"[\s\S]*data-segment-out="3"/u);
@@ -180,8 +177,8 @@ test('renders independent video playback, loop, and comparison layout settings i
   assert.match(html, /data-frame-current/u);
   assert.match(html, /data-frame-total/u);
   assert.match(html, /data-frame-action="toggle"[^>]*>▶/u);
-  assert.match(html, /data-frame-action="previous"[^>]*>←/u);
-  assert.match(html, /data-frame-action="next"[^>]*>→/u);
+  assert.match(html, /data-frame-action="previous"/u);
+  assert.match(html, /data-frame-action="next"/u);
   assert.match(html, /data-frame-shared-controls/u);
   assert.doesNotMatch(html, /<(?:p|span)\b[^>]*data-frame-(?:player|side)-status\b/iu);
   assert.doesNotMatch(html, /data-frame-sync-info/u);
@@ -204,8 +201,9 @@ test('renders independent video playback, loop, and comparison layout settings i
   assert.doesNotMatch(html, /images\/frame-cache|frame-cache-status/u);
   assert.doesNotMatch(html, /\b(?:fetch|XMLHttpRequest|WebSocket|EventSource)\b/iu);
   const inlineScripts = [...html.matchAll(/<script>\s*([\s\S]*?)\s*<\/script>/g)].map((match) => match[1]);
-  assert.equal(inlineScripts.length, 1);
-  assert.doesNotThrow(() => new vm.Script(inlineScripts[0]));});
+  assert.equal(inlineScripts.length, 3);
+  inlineScripts.forEach((script) => assert.doesNotThrow(() => new vm.Script(script)));
+});
 
 test('forces single-video output to stacked while dual output honors layout', () => {
   const html = renderReportHtml({

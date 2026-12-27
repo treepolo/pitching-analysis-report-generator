@@ -1,25 +1,6 @@
 'use strict';
 
-const { collectAnnotationPayload } = require('./annotation-report-runtime');
-
-function safeScriptJson(value) {
-  return JSON.stringify(value)
-    .replaceAll('<', '\\u003c')
-    .replaceAll('>', '\\u003e')
-    .replaceAll('&', '\\u0026')
-    .replaceAll('\u2028', '\\u2028')
-    .replaceAll('\u2029', '\\u2029');
-}
-
-function navigationCss() {
-  return `<style data-annotation-navigation-style>
-.report-annotation-navigation{display:inline-flex;align-items:center;gap:.25rem;margin-right:.2rem}
-.report-annotation-jump{min-height:24px;padding:2px 8px;border:1px solid #718397;border-radius:2px;background:linear-gradient(#fff 0%,#eef5fb 45%,#c9dcec 52%,#e8f1f8 100%);box-shadow:inset 1px 1px 0 #fff,0 1px 1px rgba(0,0,0,.12);color:#172536;font:inherit;cursor:default}
-.report-annotation-jump:hover:not(:disabled){border-color:#3f74a6;background:linear-gradient(#fff 0%,#f7fbff 42%,#b9d9f3 52%,#e9f5ff 100%)}
-.report-annotation-jump:active:not(:disabled){background:linear-gradient(#aecce5,#eef7ff);box-shadow:inset 1px 1px 2px rgba(0,0,0,.2)}
-.report-annotation-jump:disabled{border-color:#aaa;background:linear-gradient(#f1f1f1,#d9d9d9);color:#888}
-</style>`;
-}
+const { safeScriptJson } = require('./annotation-report-runtime');
 
 function navigationScript(records) {
   const payload = safeScriptJson(records);
@@ -162,18 +143,4 @@ function navigationScript(records) {
 </script>`;
 }
 
-function injectAnnotationNavigationHtml(html, reportDocument) {
-  const records = collectAnnotationPayload(reportDocument);
-  if (records.length === 0) return String(html);
-  let output = String(html);
-  const css = navigationCss();
-  output = output.includes('</head>') ? output.replace('</head>', `${css}\n</head>`) : `${css}\n${output}`;
-  const script = navigationScript(records);
-  output = output.includes('</body>') ? output.replace('</body>', `${script}\n</body>`) : `${output}\n${script}`;
-  return output;
-}
-
-module.exports = {
-  injectAnnotationNavigationHtml,
-  navigationScript,
-};
+module.exports = { navigationScript };

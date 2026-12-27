@@ -61,6 +61,9 @@ const elements = {
   cancelImportText: document.querySelector('#cancel-import-text'),
   confirmImportText: document.querySelector('#confirm-import-text'),
   newProjectForm: document.querySelector('#new-project-form'),
+  newProjectKind: document.querySelector('#new-project-kind'),
+  newProjectPlayer: document.querySelector('#new-project-player'),
+  reportDetails: document.querySelector('#report-details'),
   newProjectName: document.querySelector('#new-project-name'),
   newProjectDialog: document.querySelector('#new-project-dialog'),
   saveProject: document.querySelector('#save-project'),
@@ -158,6 +161,7 @@ function escapeHtml(value) {
 }
 
 
+const reportDetailsApi = globalThis.pitchingReportDetails;
 const richTextApi = globalThis.pitchingRichText || {};
 const RICH_TEXT_HTML_FORMAT = 'html';
 
@@ -3428,8 +3432,45 @@ function renderEditor() {
   renderExportControls();
   if (!project) return;
 
+  renderReportDetails();
   if (elements.projectTitle) elements.projectTitle.textContent = project.displayName;
   if (elements.projectMeta) elements.projectMeta.textContent = `本機優先文件 · ${formatDate(project.updatedAt)}`;
+}
+
+// What the report's cover says. The count belongs to the player, so it follows
+// the player's other documents until the coach types another number.
+function renderReportDetails() {
+  const project = state.activeProject;
+  if (!elements.reportDetails || !project) return;
+  const { report } = project;
+  const shown = {
+    ...report,
+    period: report.period || report.date?.slice(0, 7) || '',
+    date: report.date || '',
+  };
+  for (const field of elements.reportDetails.querySelectorAll('[data-report-field]')) {
+    field.value = shown[field.dataset.reportField];
+    if (field.dataset.reportField === 'playerName') field.placeholder = project.displayName;
+  }
+  const counted = reportDetailsApi.isCounted(report.kind);
+  for (const label of elements.reportDetails.querySelectorAll('[data-counted]')) label.hidden = !counted;
+}
+
+function handleReportDetailsChange(event) {
+  const field = event.target?.dataset?.reportField;
+  const project = state.activeProject;
+  if (!field || !project) return;
+  const before = project.report;
+  const suggested = reportDetailsApi.nextNumber(state.projects, project);
+  const report = reportDetailsApi.normalizeReportDetails({ ...before, [field]: event.target.value });
+  if (!report.date && field !== 'date') report.date = reportDetailsApi.localDate();
+  project.report = report;
+  const startsCounting = !reportDetailsApi.isCounted(before.kind) && reportDetailsApi.isCounted(report.kind);
+  if (startsCounting || (field === 'playerName' && before.number === suggested)) {
+    report.number = reportDetailsApi.nextNumber(state.projects, project);
+  }
+  renderReportDetails();
+  scheduleSave();
 }
 
 function previewMediaReference(value, role = '媒體') {
@@ -3504,6 +3545,8 @@ async function persistActiveProject() {
       const saved = await window.pitchingApp.saveProject(snapshot);
       if (state.activeProject?.id === projectId && state.revision === revision) {
         state.activeProject = saved;
+        const listed = state.projects.find((entry) => entry.id === saved.id);
+        if (listed) listed.report = saved.report;
         state.dirty = false;
         renderProjects();
         renderPreview();
@@ -3682,13 +3725,18 @@ async function removeMedia(assetId) {
   }
 }
 
+elements.reportDetails?.addEventListener('change', handleReportDetailsChange);
+
 if (elements.newProjectForm) {
   elements.newProjectForm.addEventListener('submit', async (event) => {
     event.preventDefault();
     setError('');
     try {
       if (state.activeProject && state.dirty) await requestSave();
-      const project = await window.pitchingApp.createProject(elements.newProjectName?.value || '');
+      const project = await window.pitchingApp.createProject(elements.newProjectName?.value || '', {
+        kind: elements.newProjectKind?.value,
+        playerName: elements.newProjectPlayer?.value,
+      });
       elements.newProjectDialog?.close();
       elements.newProjectForm.reset();
       await refreshProjects();

@@ -4,10 +4,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const vm = require('node:vm');
 
-const {
-  injectAnnotationNavigationHtml,
-  navigationScript,
-} = require('../src/export/annotation-navigation-runtime');
+const { navigationScript } = require('../src/export/annotation-navigation-runtime');
 
 const records = [{
   videoIndex: 0,
@@ -68,17 +65,3 @@ test('A and D move strictly to the nearest previous or next annotation frame', (
   assert.match(source, /event\.stopImmediatePropagation\(\)/u);
 });
 
-test('navigation injection only appears when the report actually has annotations', () => {
-  const annotated = injectAnnotationNavigationHtml('<html><head></head><body></body></html>', {
-    sections: [{ blocks: [{
-      type: 'singleVideo',
-      mediaAssetId: 'video-1',
-      annotations: records[0].sides.single,
-    }] }],
-  });
-  assert.match(annotated, /data-annotation-navigation-runtime/u);
-  assert.match(annotated, /data-annotation-navigation-style/u);
-
-  const plain = '<html><head></head><body></body></html>';
-  assert.equal(injectAnnotationNavigationHtml(plain, { sections: [] }), plain);
-});

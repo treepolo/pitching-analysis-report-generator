@@ -54,14 +54,7 @@ test('rendered annotated report contains all requested reader enhancements toget
   assert.match(html, /下一標註幀 →/u);
   assert.match(html, /event\.code === 'KeyA'/u);
   assert.match(html, /event\.code === 'KeyD'/u);
-  assert.doesNotMatch(html, /data-xp7-range-theme/u);
-  assert.match(html, /data-report-canonical-theme/u);
-  assert.doesNotMatch(html, /data-medium-reader-detail-refinement|data-report-player-selection-refinement/u);
-  assert.match(html, /input\[data-frame-timeline\]\[type="range"\]/u);
-  assert.match(html, /input\[data-frame-rate\]\[type="range"\]/u);
-  assert.match(html, /::-webkit-slider-runnable-track/u);
   assert.match(html, /::-webkit-slider-thumb/u);
-  assert.match(html, /data-report-help-style/u);
   assert.match(html, /data-report-help-open/u);
   assert.match(html, /data-report-help-runtime/u);
   assert.match(html, /data-report-help-preview/u);
@@ -70,9 +63,8 @@ test('rendered annotated report contains all requested reader enhancements toget
   assert.match(html, /結束教學/u);
   assert.match(html, /在報告中顯示教學標記/u);
   assert.match(html, /cloneNode\(true\)/u);
-  assert.match(html, /data-report-fixed-header-runtime/u);
-  assert.doesNotMatch(html, /data-report-help-marker-refinement|data-report-floating-ui-refinement|data-report-visible-title-runtime/u);
-  assert.doesNotMatch(html, /report-help-demo-screen/u);
+  // An open tutorial must get the keys before the player does.
+  assert.ok(html.indexOf('<script data-report-help-runtime>') < html.indexOf('nativeFramePlayerKeyboardBound'));
 });
 
 test('rendered report uses the fixed extended clock and mode-aware rate transition runtime', () => {

@@ -8,7 +8,7 @@
 - Originals remain untouched. Output copies live under the self-contained export tree with portable relative paths; the same referenced set and content must be used for folder and ZIP variants.
 - A missing/invalid referenced asset blocks export. An unused asset is not included and is not a reason to fail an otherwise valid report.
 
-目前狀態：匯出 folder／ZIP、portable HTML renderer、相對路徑驗證、manifest/checksum 與 native-video portable runtime 已有實作及自動化測試。2026-09-06 export pipeline 已收斂為單一 `src/export/exporter.js` orchestration owner；`tree-polo-package.js` 只負責 naming、semantic branding 與必要品牌資產。真實媒體、完整 desktop `file://`、responsive 與真人驗收仍需各自建立相稱 evidence。最新完成度以 `PROJECT_STATE.md` 與 `ACCEPTANCE_TESTS.md` 為準，本文件本身不把任何 requirement 升為 `VERIFIED`。
+目前狀態：匯出 folder／ZIP、portable HTML renderer、相對路徑驗證、manifest/checksum 與 native-video portable runtime 已有實作及自動化測試。2026-09-06 export pipeline 已收斂為單一 `src/export/exporter.js` orchestration owner；`tree-polo-package.js` 只負責 naming。真實媒體、完整 desktop `file://`、responsive 與真人驗收仍需各自建立相稱 evidence。最新完成度以 `PROJECT_STATE.md` 與 `ACCEPTANCE_TESTS.md` 為準，本文件本身不把任何 requirement 升為 `VERIFIED`。
 
 ## 1. Renderer contract
 
@@ -17,7 +17,8 @@
 - 空 optional field 不渲染；空 section/block 不產生誤導性 placeholder。
 - text content 必須經安全序列化／escaping；輸出不可執行使用者輸入的 script。
 - asset references 在 render 前解析為 export-local relative paths；missing/invalid reference 是 export blocker。
-- product visual theme 由 canonical report theme owner 提供；Tree Polo package helper 不另持有平行 visual theme。
+- 視覺只有一個來源：`src/export/report-design/`。每種報告輸出單一 `<style>`。
+- 沒有內容的段落不輸出，也不出現在段落清單。
 
 ## 2. Output forms
 
@@ -26,9 +27,22 @@
 - 對外輸出名稱以報告名稱為基礎，固定追加 `報告by小樹Polo`。
 - 若原始報告名為 `王小明`，則 folder 為 `王小明報告by小樹Polo`，主 HTML 為 `王小明報告by小樹Polo.html`。
 - Windows／portable filename 不安全字元仍必須經既有 safe-name 規則清理；撞名時沿用既有不覆寫策略追加序號。
-- 報告左上標頭顯示完整 `投球分析報告by小樹Polo` 語意標題，並使用隨輸出封裝的 Tree Polo logo；document title／folder／HTML／ZIP 使用短版 `報告by小樹Polo` naming。logo 與所有報告資產必須可離線讀取。
+- 封面顯示「投球分析報告」與 `by 小樹Polo`，頂列與頁尾有 TREEPOLO logo；folder／HTML／ZIP 使用短版 `報告by小樹Polo` naming。logo、照片與標題字型內嵌在 HTML 的樣式內，離線可讀。
 - Tree Polo 品牌識別必須存在，但本文件**不固定**報告的主色、教學入口顏色、漸層、陰影、圓角、材質、擬物／扁平程度或年代風格。這些屬於可替換的 visual direction；只有在使用者另以明確、較新的決策提升為 contract 時才具有硬性約束。
 - 視覺改版不得破壞文字可讀性、焦點可見性、狀態辨識、控制項可達性、responsive 或 preview/export 一致性。
+
+### 三種報告（adopted 2026-12-27）
+
+| kind | 名稱 | 封面 | 開場 |
+|---|---|---|---|
+| `first` | 首次交付 | 「投球分析報告」、選手姓名、交付日期；不顯示次數 | 黑色蓋子帶 logo 整片掀開，4.9 秒 |
+| `mid` | 中期檢查（每月兩次） | 選手姓名、第 N 次、月份、日期 | 淡入，1.9 秒 |
+| `monthly` | 例行報告（每月一次） | 同上，加球場照片與段落清單 | logo 淡入淡出後接封面，3.6 秒 |
+
+- 次數以選手累計，中期檢查與例行報告共用；每份報告一格，不顯示「共幾次」。超過 99 次只顯示數字。
+- 開場只用 CSS；點一下或按任意鍵結束，那一下不觸發別的動作；系統設定減少動態效果時不播放；可由頂列重播。
+- 不切開、移動或縮小 TREEPOLO 品牌名稱來做動畫。
+- 標題字型只內嵌該份報告用到的字；字型沒有的字改用裝置字型。
 
 ### Folder
 
@@ -39,7 +53,7 @@
     ├─ videos/
     └─ images/
 
-`images/` 只在存在實際圖片／poster／品牌 logo／品牌背景資產時需要；不得為其他不存在的媒體建立假資產。可依需求增加其他 self-contained static assets，但不得把必要資料留在 generator runtime、database、server API 或 CDN。
+`images/` 只在存在實際圖片／poster 時需要；不得為其他不存在的媒體建立假資產。可依需求增加其他 self-contained static assets，但不得把必要資料留在 generator runtime、database、server API 或 CDN。
 
 ### ZIP
 
@@ -79,9 +93,9 @@ Online static report 正式支援 desktop modern browsers、iPhone/iPad Safari�
 1. snapshot source project
 2. validate project/blocks/media/segments/loops
 3. inspect or prepare normalized media when required
-4. derive referenced media set, final safe name, and required Tree Polo package assets
-5. stage referenced media and required package assets once
-6. render portable HTML, apply Tree Polo semantic packaging, bundle canonical styles, and write the final `<safe-report-name>.html` once
+4. derive referenced media set and final safe name
+5. stage referenced media once
+6. render the portable HTML and write the final `<safe-report-name>.html` once
 7. build and validate manifest/checksums and relative paths
 8. create ZIP when requested
 9. validate folder/ZIP parity when ZIP exists
@@ -101,8 +115,8 @@ Online static report 正式支援 desktop modern browsers、iPhone/iPad Safari�
 - [ ] manifest 所指定的主 HTML 存在且可讀
 - [ ] folder 與主 HTML 都使用同一 `<safe-report-name>`
 - [ ] 對外主名稱固定含 `報告by小樹Polo`，不以舊長 suffix 作為 folder／HTML／ZIP naming
-- [ ] visible report header 仍保留完整 `投球分析報告by小樹Polo` 語意
-- [ ] Tree Polo logo 與必要品牌背景存在且使用 export-local relative path
+- [ ] 封面有「投球分析報告」與 `by 小樹Polo`
+- [ ] 樣式只內嵌 `data:image`／`data:font`，沒有外部資源
 - [ ] videos/images 目錄與實際 references 一致
 - [ ] 沒有 missing asset、broken relative path 或 external runtime dependency
 - [ ] safe filename 不穿越目錄、不含不安全字元
@@ -112,7 +126,7 @@ Online static report 正式支援 desktop modern browsers、iPhone/iPad Safari�
 
 ## 7. Current evidence boundary
 
-目前已有 sole folder／ZIP exporter、referenced-only asset staging、required Tree Polo package assets、manifest/checksum、ZIP parity、network-isolation validator、native-video report runtime 與相關 automated tests；R7～R9 亦有使用者局部真人 regression validation。最近一次完整測試結果見 `PROJECT_STATE.md`。仍不可僅憑這些自動化測試或局部 regression 驗收宣稱真實媒體、完整 `file://`、跨裝置 responsive 或完整 Scenario A～H 已 `VERIFIED`。
+目前已有 sole folder／ZIP exporter、referenced-only asset staging、manifest/checksum、ZIP parity、network-isolation validator、native-video report runtime 與相關 automated tests；R7～R9 亦有使用者局部真人 regression validation。最近一次完整測試結果見 `PROJECT_STATE.md`。仍不可僅憑這些自動化測試或局部 regression 驗收宣稱真實媒體、完整 `file://`、跨裝置 responsive 或完整 Scenario A～H 已 `VERIFIED`。
 
 ## Native-video export contract（adopted 2026-08-23）
 
@@ -122,7 +136,7 @@ This section supersedes the earlier frame-cache export wording for portable vide
 - Frame numbers use the clip's real frame rate (or its per-frame times when they are uneven), embedded per side as `data-frame-fps`, `data-frame-count` and `data-frame-times`. The conversion between frame numbers and time is the generator's own `src/frame-clock.js`, embedded verbatim.
 - The frame label and the annotation overlay must match the picture on screen, also right after a pause, a jump or a loop restart.
 - The inline runtime controls exact frame seeking to the middle of a frame, frame stepping, keyboard arrows, independent segment loop bounds, playback rate input/slider/reset, and the extended-rate `requestAnimationFrame` clock used only when the browser rejects a native rate.
-- Export never reads, stages, copies, or references `images/frame-cache`. The `images` directory is optional and is used only for real image/poster/brand assets. Folder and ZIP outputs contain the same referenced source media.
+- Export never reads, stages, copies, or references `images/frame-cache`. The `images` directory is optional and is used only for real image/poster assets. Folder and ZIP outputs contain the same referenced source media.
 - Electron IPC and frame-cache preparation remain available to the editor's media pipeline, but are not an export prerequisite and cannot alter the portable report player.
 
 ## 播放器選定與快捷鍵輸出契約（adopted 2026-08-23）

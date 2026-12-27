@@ -1,6 +1,6 @@
 # Current Project State
 
-Updated: 2026-12-26
+Updated: 2026-12-27
 
 ## Product
 
@@ -18,10 +18,13 @@ Updated: 2026-12-26
 - 雙影片的共用時間軸以較高影格率的一側為一步，兩側按相同時間前進；影格率相同時等於每側各一幀。
 - 標註後自動前進的 N 幀使用單一數字設定，保存在 project `exportSettings.annotationStepFrames`，關閉與重開產生器後仍由專案 persistence 保存。
 - 標註顯示只有「截至目前幀的全部歷史」語意，沒有 trail-length；未來幀的已標點不會提前出現，超過圖層 endFrame 後整個圖層隱藏。同圖層依 frame 排序，把目前可見的相鄰標註點依序連線，不做插值。
-- 產生器與輸出 HTML 目前仍包含既有 XP→Windows 7 年代視覺實作與 Tree Polo 品牌樣式；這只描述 current implementation，不是固定的產品視覺契約。2026-09-01 已解除對特定色盤、漸層、陰影、圓角、材質、年代風格與教學入口顏色的硬性限制，後續可整體重設 visual direction；功能、responsive、keyboard/touch、accessibility 與狀態辨識契約仍維持。
+- 產生器介面目前仍是既有樣式；這只描述 current implementation，不是固定的產品視覺契約。2026-09-01 已解除對特定色盤、漸層、陰影、圓角、材質、年代風格與教學入口顏色的硬性限制，後續可整體重設 visual direction；功能、responsive、keyboard/touch、accessibility 與狀態辨識契約仍維持。
 - 輸出 `<safe-report-name>.html` 內嵌 CSS／JavaScript，媒體使用相對路徑，不依賴 CDN 或網路。含標註的輸出會額外加入唯讀 SVG overlay；讀者可在本次閱讀中切換點、線與個別圖層，但不會回寫 source project。
-- Export pipeline 已收斂為單一 `src/export/exporter.js` orchestration owner；`tree-polo-package.js` 只負責命名、semantic branding 與必要品牌資產，renderer/style bundler/layout validator/ZIP 各自維持單一低階責任。舊 branded/refined/canonical exporter wrapper 與 `main-entry.js` monkey-patch 已退出 production tree。
-- 匯出只攜帶報告區塊實際引用的媒體與必要品牌資產，保留來源檔案，並提供 folder／ZIP parity、路徑 containment、symlink 防護與原子化復原。
+- 輸出報告有三種，由文件的 `report.kind` 決定：`first` 首次交付（深色、明體、黑色蓋子開場，不顯示次數）、`mid` 中期檢查（淺色、短版、大數字）、`monthly` 例行報告（深色、球場照片、段落清單）。三種設計於 2026-12-27 經使用者看過樣品逐一通過。編輯器標題下方可填報告種類、選手姓名、第幾次、月份與交付日期；新增文件時依種類帶出不同的起始段落。
+- 中期檢查與例行報告共用同一個選手的累計次數；產生器依其他文件建議下一個數字，教練可直接改。沒有報告種類的舊文件視為首次交付。
+- 報告內文只重新排版教練寫的文字：行首 `1.` 變成編號清單、`-` 變成條列、連續三行以上「名稱：內容」變成欄位；沒有內容的段落不輸出。
+- Export pipeline 已收斂為單一 `src/export/exporter.js` orchestration owner；`tree-polo-package.js` 只負責檔名，`report-renderer.js`（頁面）、`report-blocks.js`（影片與圖片）、`report-text.js`（文字排版）、`report-design.js` 與 `report-design/`（樣式、照片、字型）、layout validator、ZIP 各自維持單一責任。舊 branded/refined/canonical exporter wrapper 與 `main-entry.js` monkey-patch 已退出 production tree。
+- 匯出只攜帶報告區塊實際引用的媒體，保留來源檔案，標題字型、照片與 logo 內嵌在 HTML 內，並提供 folder／ZIP parity、路徑 containment、symlink 防護與原子化復原。
 
 ## Deliberate boundaries
 
@@ -37,6 +40,7 @@ Updated: 2026-12-26
 
 ## Verification
 
+- 2026-12-27 三種報告：完整測試 328 項通過、0 失敗、0 skip；另以 WebKitGTK 開啟三種實際輸出，並以 `report-opener` 開啟含標註與直式影片的輸出（Chromium）。仍未在真實 iPad 驗收。
 - 2026-12-26 新增 `test/browser/`：用 Electron 實際操作產生器與輸出報告，讀取影片畫面內的幀碼，比對編號、畫面與標註。這組測試對修正前的播放器有 14／17 項失敗。Linux 需要 display（例如 `xvfb-run`）；無法執行時會標為 skip，此時播放器視為未測試。
 - 2026-12-26 輸出報告另以 WebKitGTK 2.52 手動檢查單影片（30、29.97、240 fps 與不固定影格）、混合影格率雙影片與區段循環。
 - 2026-08-31 逐幀標註新增 9 個專項 unit/contract/source tests；當時本地專項執行結果為 9 pass、0 fail。

@@ -182,3 +182,13 @@ test('verifies manifest checksums against the staged folder', async () => {
   await fs.writeFile(path.join(root, 'images', 'frame.png'), 'tampered');
   await assert.rejects(validateExportManifest(root), /checksum mismatch/i);
 });
+
+test('a report style may embed pictures and fonts, but nothing else', () => {
+  const style = (url) => `<style>a{background:url(${url})}</style>`;
+  for (const url of ['data:image/png;base64,AA', 'data:font/woff;base64,AA']) {
+    assert.equal(validateNetworkIsolation(style(url)).valid, true);
+  }
+  for (const url of ['data:text/css,a', 'https://example.test/a.png', '//example.test/a.png', 'blob:x']) {
+    assert.throws(() => validateNetworkIsolation(style(url)), /external style/u);
+  }
+});

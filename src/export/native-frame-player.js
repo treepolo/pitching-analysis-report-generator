@@ -116,6 +116,15 @@ function renderNativeFramePlayerScript() {
       if (toggle.title !== label) toggle.title = label;
     };
 
+    // Only the number changes; the words around it belong to the report's markup.
+    const showNumber = (output, value) => {
+      const number = output?.querySelector('b');
+      if (number) number.textContent = String(value);
+    };
+    const paintSlider = (slider) => {
+      const range = Number(slider.max) - Number(slider.min);
+      slider.style.setProperty('--p', (range > 0 ? (Number(slider.value) - Number(slider.min)) / range * 100 : 0) + '%');
+    };
     document.querySelectorAll('[data-native-frame-player]').forEach((side) => {
       const video = side.querySelector('[data-player-video]');
       if (!video) return;
@@ -203,7 +212,7 @@ function renderNativeFramePlayerScript() {
       const updateRateControls = () => {
         const displayedRate = runtime.ratePreview === null ? runtime.rate : runtime.ratePreview;
         if (rateInput) rateInput.value = formatRate(displayedRate);
-        if (rateSlider) rateSlider.value = String(rateToSlider(displayedRate));
+        if (rateSlider) { rateSlider.value = String(rateToSlider(displayedRate)); paintSlider(rateSlider); }
       };
       const updateControls = () => {
         const count = frameCount();
@@ -221,14 +230,11 @@ function renderNativeFramePlayerScript() {
         if (timeline) {
           timeline.max = String(maximum);
           timeline.value = String(runtime.index);
+          paintSlider(timeline);
           timeline.disabled = count <= 0 || pending;
         }
-        if (currentPosition) currentPosition.textContent = count > 0
-          ? ('第 ' + (runtime.index + 1) + ' 幀')
-          : '尚未準備';
-        if (totalPosition) totalPosition.textContent = count > 0
-          ? ('共 ' + count + ' 幀')
-          : '共 -- 幀';
+        showNumber(currentPosition, count > 0 ? runtime.index + 1 : '--');
+        showNumber(totalPosition, count > 0 ? count : '--');
         if (previous) previous.disabled = count <= 0 || pending || runtime.index <= 0;
         if (next) next.disabled = count <= 0 || pending || runtime.index >= maximum;
         updateToggleControl(toggle, count <= 0 || togglePending, playbackIntentActive);
@@ -993,14 +999,14 @@ function renderNativeFramePlayerScript() {
         const ready = state.initialized && state.count > 0 && sideReady;
         const pending = state.initializing || !ready;
         const displayedRate = state.ratePreview === null ? state.rate : state.ratePreview;
-        if (timeline) { timeline.min = '0'; timeline.max = String(Math.max(0, state.count - 1)); timeline.value = String(state.index); timeline.disabled = pending; }
-        if (position) position.textContent = state.count > 0 ? ('第 ' + (state.index + 1) + ' 幀') : '尚未準備';
-        if (total) total.textContent = state.count > 0 ? ('共 ' + state.count + ' 幀') : '共 -- 幀';
+        if (timeline) { timeline.min = '0'; timeline.max = String(Math.max(0, state.count - 1)); timeline.value = String(state.index); paintSlider(timeline); timeline.disabled = pending; }
+        showNumber(position, state.count > 0 ? state.index + 1 : '--');
+        showNumber(total, state.count > 0 ? state.count : '--');
         if (previous) previous.disabled = pending || state.index <= 0;
         if (next) next.disabled = pending || state.index >= state.count - 1;
         updateToggleControl(toggle, pending || state.rateTransition || state.rateGestureActive, state.playing);
         if (rateInput) { rateInput.value = formatRate(displayedRate); rateInput.disabled = pending; }
-        if (rateSlider) { rateSlider.value = String(rateToSlider(displayedRate)); rateSlider.disabled = pending; }
+        if (rateSlider) { rateSlider.value = String(rateToSlider(displayedRate)); paintSlider(rateSlider); rateSlider.disabled = pending; }
         if (resetRate) resetRate.disabled = pending;
         if (loopInput) { loopInput.checked = loopEnabled(); loopInput.disabled = pending; }
       };

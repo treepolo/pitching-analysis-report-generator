@@ -133,3 +133,36 @@ test('generator: an unreadable frame rate is reported instead of assumed silentl
   const opened = await page.run(openInGenerator, projects.unknown);
   assert.match(opened.status, /讀不到影格率，以 30 fps 估算/u);
 });
+
+test('generator: the cover fields are saved, and a counted kind continues the player\'s count', { skip }, async () => {
+  const result = await page.run(async (first, second) => {
+    const field = (name) => document.querySelector(`[data-report-field="${name}"]`);
+    const type = (name, value) => {
+      field(name).value = value;
+      field(name).dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    const saved = () => until(() => !state.dirty && !state.saveInFlight, 'the document to be saved');
+    await openProject(first);
+    const hiddenForFirstDelivery = field('number').closest('label').hidden;
+    type('kind', 'mid');
+    type('playerName', '王小明');
+    type('number', '4');
+    type('date', '2026-12-18');
+    await saved();
+    const period = field('period').value;
+    await openProject(second);
+    type('playerName', '王小明');
+    type('kind', 'monthly');
+    await saved();
+    const suggested = field('number').value;
+    await openProject(first);
+    return { hiddenForFirstDelivery, period, suggested, stored: state.activeProject.report, shown: field('number').value };
+  }, projects.slow, projects.fast);
+  assert.deepEqual(result, {
+    hiddenForFirstDelivery: true,
+    period: '2026-12',
+    suggested: '5',
+    stored: { kind: 'mid', playerName: '王小明', number: 4, period: null, date: '2026-12-18' },
+    shown: '4',
+  });
+});

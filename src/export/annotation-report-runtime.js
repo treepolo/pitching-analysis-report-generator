@@ -48,20 +48,6 @@ function safeScriptJson(value) {
     .replaceAll('\u2029', '\\u2029');
 }
 
-function annotationReaderCss() {
-  return `
-<style data-annotation-reader-style>
-  .portable-frame-surface { position: relative; }
-  .report-annotation-overlay { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; overflow:visible; z-index:4; }
-  .report-annotation-line { fill:none; stroke-width:2.5; stroke-linecap:round; stroke-linejoin:round; vector-effect:non-scaling-stroke; }
-  .report-annotation-point { stroke:#fff; stroke-width:1.25; vector-effect:non-scaling-stroke; }
-  .report-annotation-controls { display:flex; flex-wrap:wrap; align-items:center; gap:.35rem .6rem; font-size:.78rem; }
-  .report-annotation-controls label { display:inline-flex; align-items:center; gap:.22rem; }
-  .report-annotation-track-toggle { padding:.08rem .3rem; }
-  .report-annotation-swatch { display:inline-block; width:.7rem; height:.7rem; border:1px solid #6e7780; }
-</style>`;
-}
-
 function annotationReaderScript(records) {
   const payload = safeScriptJson(records);
   return `<script data-annotation-reader-runtime>
@@ -213,18 +199,4 @@ function annotationReaderScript(records) {
 </script>`;
 }
 
-function injectAnnotationReportHtml(html, reportDocument) {
-  const records = collectAnnotationPayload(reportDocument);
-  if (records.length === 0) return html;
-  let output = String(html);
-  const css = annotationReaderCss();
-  output = output.includes('</head>') ? output.replace('</head>', `${css}\n</head>`) : `${css}\n${output}`;
-  const script = annotationReaderScript(records);
-  output = output.includes('</body>') ? output.replace('</body>', `${script}\n</body>`) : `${output}\n${script}`;
-  return output;
-}
-
-module.exports = {
-  collectAnnotationPayload,
-  injectAnnotationReportHtml,
-};
+module.exports = { annotationReaderScript, collectAnnotationPayload, safeScriptJson };

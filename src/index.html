@@ -81,6 +81,28 @@
           </div>
         </header>
 
+        <fieldset id="report-details" class="report-details" aria-label="報告封面">
+          <label>報告種類
+            <select data-report-field="kind">
+              <option value="first">首次交付</option>
+              <option value="mid">中期檢查（每月兩次）</option>
+              <option value="monthly">例行報告（每月一次）</option>
+            </select>
+          </label>
+          <label>選手姓名
+            <input data-report-field="playerName" maxlength="60" />
+          </label>
+          <label data-counted>第幾次
+            <input data-report-field="number" type="number" min="1" max="999" step="1" />
+          </label>
+          <label data-counted>月份
+            <input data-report-field="period" type="month" />
+          </label>
+          <label>交付日期
+            <input data-report-field="date" type="date" />
+          </label>
+        </fieldset>
+
         <div class="document-status-row">
           <span id="root-path" class="document-root">專案根目錄</span>
           <span id="export-directory-status" class="export-directory-status" role="status">預設使用專案輸出資料夾。</span>
@@ -95,6 +117,14 @@
       <form id="new-project-form" method="dialog" class="dialog-card">
         <p class="eyebrow">新增文件</p>
         <h2>建立報告</h2>
+        <label for="new-project-kind">報告種類</label>
+        <select id="new-project-kind">
+          <option value="first">首次交付</option>
+          <option value="mid">中期檢查（每月兩次）</option>
+          <option value="monthly">例行報告（每月一次）</option>
+        </select>
+        <label for="new-project-player">選手姓名</label>
+        <input id="new-project-player" maxlength="60" placeholder="不填就用文件名稱" />
         <label for="new-project-name">文件名稱</label>
         <input id="new-project-name" name="displayName" required maxlength="120" placeholder="投球檢視" />
         <div class="dialog-actions">
@@ -133,6 +163,7 @@
       </form>
     </div>
     <script src="./annotation-model.js"></script>
+    <script src="./report-details.js"></script>
     <script src="./report-contract-base.js"></script>
     <script src="./report-contract.js"></script>
     <script src="./rich-text.js"></script>

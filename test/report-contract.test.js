@@ -27,6 +27,7 @@ test('builds a renderer/export document seam without mutating the project', () =
   assert.deepEqual(document, {
     schemaVersion: 1,
     title: 'Student-facing title',
+    report: { kind: 'first', playerName: 'Student-facing title', number: 1, period: null, date: null },
     sections: [{
       title: 'Summary',
       blocks: [{ type: 'rich-text', content: 'Keep this text' }],

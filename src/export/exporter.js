@@ -16,13 +16,8 @@ const {
 } = require('./asset-paths');
 const { validateExportLayout } = require('./layout-validator');
 const { renderReportHtml, toPortableReportDocument } = require('./report-renderer');
-const { bundleReportStyles } = require('./report-style-bundler');
 const { inlineReportAssets } = require('./single-html-packager');
-const {
-  applyTreePoloPackageHtml,
-  canonicalReportName,
-  createTreePoloPackageAssets,
-} = require('./tree-polo-package');
+const { canonicalReportName } = require('./tree-polo-package');
 const { createZipArchive, validateZipParity } = require('./zip-archive');
 
 // Export target selection is collision-safe for completed outputs, but two
@@ -601,23 +596,13 @@ async function exportReport({
 
   const { lexicalRoot: projectRootLexical, realRoot: projectRootReal } = await resolveProjectRoots(projectRoot);
   const safeReportDocument = toPortableReportDocument(reportDocument);
-  const sourceReferencedAssetIds = new Set([
+  const referencedAssetIds = new Set([
     ...collectReferencedVideoAssetIds(safeReportDocument),
     ...assets
       .filter((asset) => asset && typeof asset === 'object' && asset.requiredForExport === true)
       .map((asset) => asset.id)
       .filter((id) => typeof id === 'string' && id.length > 0),
   ]);
-  const activeSourceAssets = assets.filter(
-    (asset) => asset && typeof asset === 'object' && sourceReferencedAssetIds.has(asset.id),
-  );
-  const treePoloPackage = await createTreePoloPackageAssets(activeSourceAssets);
-  const exportAssets = [...assets, ...treePoloPackage.assets];
-  const referencedAssetIds = new Set([
-    ...sourceReferencedAssetIds,
-    ...treePoloPackage.assets.map((asset) => asset.id),
-  ]);
-
   const outputRoot = path.resolve(outputDirectory);
   if (typeof outputDirectory !== 'string' || outputDirectory.trim() === '' || !path.isAbsolute(outputDirectory)) {
     throw new ExportValidationError('Export outputDirectory must be an absolute safe path');
@@ -683,7 +668,7 @@ async function exportReport({
         () => fs.mkdir(path.join(stagingPath, 'images'), { recursive: true }),
         'create-staging',
       );
-      const preparedAssets = prepareAssetDescriptors(exportAssets, { referencedAssetIds });
+      const preparedAssets = prepareAssetDescriptors(assets, { referencedAssetIds });
       const stagedAssets = [];
       const warnings = [];
       for (const asset of preparedAssets) {
@@ -698,30 +683,25 @@ async function exportReport({
       throwIfAborted(signal);
       const stagedManifest = rendererManifest(stagedAssets);
       validateReferencedVideoAssetReferences(safeReportDocument, stagedManifest);
-      const renderedHtml = renderReportHtml(safeReportDocument, { assetManifest: stagedManifest });
-      const packagedHtml = applyTreePoloPackageHtml(renderedHtml, {
-        title: reportDocument?.title ?? reportName,
-        logoRelativePath: treePoloPackage.logoRelativePath,
-      });
-      const bundledHtml = bundleReportStyles(packagedHtml);
+      const html = renderReportHtml(safeReportDocument, { assetManifest: stagedManifest });
 
       if (shouldCreateSingleHtml) {
         await withExportFsRetry(
-          () => fs.writeFile(path.join(stagingPath, reportFileName), bundledHtml, 'utf8'),
+          () => fs.writeFile(path.join(stagingPath, reportFileName), html, 'utf8'),
           'write-report',
         );
         const sourceManifest = exportManifest({
           reportDocument: safeReportDocument,
           safeName,
           stagedAssets,
-          html: bundledHtml,
+          html,
           reportFileName,
           warnings,
         });
         await writeJson(path.join(stagingPath, 'export-manifest.json'), sourceManifest, 'write-manifest');
         const validation = await validateExportLayout(stagingPath, {
           assetManifest: stagedManifest,
-          html: bundledHtml,
+          html,
           requireAllManifestAssetsUsed: false,
           verifyManifest: true,
           htmlFileName: reportFileName,
@@ -735,7 +715,7 @@ async function exportReport({
         let singleHtml;
         try {
           singleHtml = await inlineReportAssets({
-            html: bundledHtml,
+            html,
             stagedAssets,
             rootPath: stagingPath,
             signal,
@@ -791,7 +771,6 @@ async function exportReport({
         };
       }
 
-      const html = bundledHtml;
       await withExportFsRetry(
         () => fs.writeFile(path.join(stagingPath, reportFileName), html, 'utf8'),
         'write-report',

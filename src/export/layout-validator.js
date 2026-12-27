@@ -74,7 +74,8 @@ function validateNetworkIsolation(html) {
   }
 
   const styleBodies = [...html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/giu)].map((match) => match[1]);
-  const externalStylePattern = /@import\b|url\(\s*["']?(?:https?:|file:|data:|blob:|\/\/)/iu;
+  // The report's own pictures and heading font are embedded in its style.
+  const externalStylePattern = /@import\b|url\(\s*["']?(?:https?:|file:|data:(?!(?:font|image)\/)|blob:|\/\/)/iu;
   if (styleBodies.some((body) => externalStylePattern.test(body))) {
     throw new ExportValidationError('Self-contained report must not load external style resources');
   }

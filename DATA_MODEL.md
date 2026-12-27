@@ -35,6 +35,7 @@
 最小語意欄位：
 
 - id、displayName、safeName、optional reportTitle
+- report：`kind`（first／mid／monthly）、`playerName`（空白時用文件名稱）、`number`（第幾次）、`period`（YYYY-MM，null 時跟著日期）、`date`（YYYY-MM-DD 或 null）；缺少時視為 first
 - createdAt、updatedAt、lastOpenedAt
 - schemaVersion
 - ordered section references

@@ -70,7 +70,7 @@ test('runs a video-only empty-label report through the export bridge', async () 
 
   assert.equal(completed.status, 'completed');
   assert.equal(completed.result.validation.valid, true);
-  assert.equal(completed.result.validation.assetCount, 3);
+  assert.equal(completed.result.validation.assetCount, 1);
   assert.equal(completed.result.zip.parity.valid, true);
   assert.equal(
     await fs.stat(path.join(completed.result.folderPath, completed.result.reportFileName)).then((stats) => stats.isFile()),
@@ -153,7 +153,7 @@ test('exports renderer-shaped text-only, video-only, and mixed snapshots through
       true,
     );
     assert.equal(await fs.stat(completed.result.zipPath).then((stats) => stats.isFile()), true);
-    assert.equal(completed.result.manifest.assets.length, entry.name === 'text-only' ? 2 : 3);
+    assert.equal(completed.result.manifest.assets.length, entry.name === 'text-only' ? 0 : 1);
   }
 });
 
@@ -251,7 +251,7 @@ test('exports a pure text report to default-style folder and ZIP destinations', 
     const completed = await controller.wait(started.jobId);
     assert.equal(completed.status, 'completed', `${outputKind} text export failed`);
     assert.equal(completed.result.validation.valid, true);
-    assert.equal(completed.result.validation.assetCount, 2);
+    assert.equal(completed.result.validation.assetCount, 0);
     if (outputKind === 'folder') {
       assert.equal(completed.result.zipPath, null);
       assert.equal(

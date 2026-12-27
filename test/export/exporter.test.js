@@ -8,11 +8,6 @@ const test = require('node:test');
 const { createTestTemp } = require('../project-temp');
 const { ExportValidationError } = require('../../src/export/asset-paths');
 const { exportReport } = require('../../src/export/exporter');
-const {
-  BRAND_LOGO_ASSET_ID,
-  BRAND_SUFFIX,
-  REPORT_BACKGROUND_ASSET_ID,
-} = require('../../src/export/tree-polo-package');
 
 const repositoryRoot = path.resolve(__dirname, '..', '..');
 let testRoot;
@@ -43,11 +38,6 @@ function readZipEntries(buffer) {
     offset = dataStart + compressedSize;
   }
   return entries;
-}
-
-function assertCanonicalPackageAssets(manifest) {
-  assert.equal(manifest.assets.some((asset) => asset.id === REPORT_BACKGROUND_ASSET_ID), true);
-  assert.equal(manifest.assets.some((asset) => asset.id === BRAND_LOGO_ASSET_ID), true);
 }
 
 test('exports a self-contained folder and deterministic ZIP seam without leaking source paths', async () => {
@@ -94,10 +84,10 @@ test('exports a self-contained folder and deterministic ZIP seam without leaking
   });
 
   assert.match(result.safeName, /^[^<>:"/\\|?*]+$/u);
-  assert.equal(result.safeName.endsWith(BRAND_SUFFIX), true);
+  assert.equal(result.safeName.endsWith('報告by小樹Polo'), true);
   assert.equal(result.reportFileName, `${result.safeName}.html`);
   assert.equal(result.validation.valid, true);
-  assert.equal(result.validation.assetCount, 4);
+  assert.equal(result.validation.assetCount, 2);
   assert.equal(result.validation.fileUrlValidation.valid, true);
   assert.equal(result.validation.fileUrlValidation.htmlFileName, result.reportFileName);
   assert.match(result.validation.fileUrlValidation.htmlFileUrl, /^file:\/\//u);
@@ -117,10 +107,9 @@ test('exports a self-contained folder and deterministic ZIP seam without leaking
   assert.doesNotMatch(manifestText, new RegExp(sourceVideo.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'), 'u'));
   const manifest = JSON.parse(manifestText);
   assert.equal(manifest.validation.valid, true);
-  assert.equal(manifest.assets.length, 4);
+  assert.equal(manifest.assets.length, 2);
   assert.equal(manifest.files.some((file) => file.relativePath === result.reportFileName), true);
   assert.equal(manifest.assets.some((asset) => asset.id === 'unused'), false);
-  assertCanonicalPackageAssets(manifest);
 
   const sourceVideoAfter = await fs.readFile(sourceVideo);
   assert.deepEqual(sourceVideoAfter, sourceVideoBefore);
@@ -172,7 +161,7 @@ test('exports a video-only document with empty report and section labels', async
   });
 
   assert.equal(result.validation.valid, true);
-  assert.equal(result.validation.assetCount, 3);
+  assert.equal(result.validation.assetCount, 1);
   assert.equal(result.zip.parity.valid, true);
   const reportHtml = await fs.readFile(path.join(result.folderPath, result.reportFileName), 'utf8');
   assert.match(reportHtml, /<video[^>]+src="videos\/video-only\.mp4"/u);
@@ -223,7 +212,6 @@ test('ignores unused library descriptors, including invalid source paths', async
 
   assert.equal(result.manifest.assets.some((asset) => asset.id === 'used'), true);
   assert.equal(result.manifest.assets.some((asset) => asset.id === 'unused'), false);
-  assertCanonicalPackageAssets(result.manifest);
   assert.equal(await fs.stat(path.join(result.folderPath, 'videos', 'used.mp4')).then((stats) => stats.isFile()), true);
   await assert.rejects(fs.stat(path.join(result.folderPath, 'videos', 'private.mp4')), /ENOENT/u);
 });

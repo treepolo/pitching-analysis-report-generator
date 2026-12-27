@@ -1,13 +1,15 @@
 'use strict';
 
 (function exposeReportContract(root, factory) {
-  const contract = factory();
+  const contract = factory(
+    typeof module === 'object' && module.exports ? require('./report-details') : root.pitchingReportDetails,
+  );
   if (typeof module === 'object' && module.exports) {
     module.exports = contract;
   } else {
     root.pitchingReportContract = contract;
   }
-}(typeof globalThis === 'undefined' ? this : globalThis, () => {
+}(typeof globalThis === 'undefined' ? this : globalThis, (reportDetails) => {
   const BLOCK_TYPES = new Set(['rich-text', 'text', 'image', 'singleVideo', 'comparisonVideo']);
   const ASSET_REFERENCE_KEYS = [
     'assetId',
@@ -221,9 +223,11 @@
     const reportTitle = typeof project.reportTitle === 'string' && project.reportTitle.trim() !== ''
       ? project.reportTitle
       : fallbackTitle;
+    const report = reportDetails.normalizeReportDetails(project.report);
     return {
       schemaVersion: 1,
       title: reportTitle,
+      report: { ...report, playerName: report.playerName || reportTitle },
       sections: Array.isArray(project.sections) ? project.sections.map(cloneSection) : [],
     };
   }

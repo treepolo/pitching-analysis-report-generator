@@ -6,13 +6,12 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const test = require('node:test');
 const { exportReport } = require('../../src/export/exporter');
-const {
-  BRAND_SUFFIX,
-  LEGACY_BRAND_SUFFIX,
-} = require('../../src/export/tree-polo-package');
+const { canonicalReportName } = require('../../src/export/tree-polo-package');
 const { readZipArchive } = require('../../src/export/zip-archive');
 
 const repositoryRoot = path.resolve(__dirname, '..', '..');
+const BRAND_SUFFIX = '報告by小樹Polo';
+const LEGACY_BRAND_SUFFIX = '投球分析報告by小樹Polo';
 let testRoot;
 
 function sha256(buffer) {
@@ -70,27 +69,12 @@ test('delivers folder, HTML and ZIP with the canonical Tree Polo package contrac
   await assert.rejects(fs.stat(path.join(outputDirectory, legacyName)), { code: 'ENOENT' });
 
   const html = await fs.readFile(path.join(result.folderPath, result.reportFileName), 'utf8');
-  assert.match(html, new RegExp(`<title>王小明${BRAND_SUFFIX}<\\/title>`, 'u'));
-  assert.match(html, /<h1>王小明投球分析報告<span class="tree-polo-signature">by<span class="tree-polo-signature-tree">小樹<\/span><span class="tree-polo-signature-polo">Polo<\/span><\/span><\/h1>/u);
-  assert.doesNotMatch(html, /tree-polo-brand-logo/u);
-  assert.match(html, /<img class="tree-polo-footer-logo" src="images\/tree-polo-logo\.webp"/u);
-  assert.match(html, /data-tree-polo-promotion/u);
-  assert.match(html, /data-tree-polo-footer/u);
-  assert.match(html, /希望我的洞察，能在閣下追求卓越的路上幫/u);
+  assert.match(html, /<title>王小明 投球分析報告 by 小樹Polo<\/title>/u);
+  assert.match(html, /希望我的洞察，能在閣下追求卓越的路上幫上忙。/u);
   assert.match(html, /https:\/\/www\.instagram\.com\/treepolooo\//u);
   assert.match(html, /https:\/\/vocus\.cc\/user\/@treepolooo/u);
   assert.match(html, /https:\/\/www\.youtube\.com\/@treepolo/u);
-  assert.doesNotMatch(html, /<link\b[^>]*\brel=["']icon["'][^>]*tree-polo-logo/iu);
-  assert.match(html, /data-tree-polo-background="true"/u);
-  assert.doesNotMatch(html, new RegExp(LEGACY_BRAND_SUFFIX, 'u'));
   assert.equal((html.match(/<style\b/gu) || []).length, 1);
-  assert.match(html, /data-report-style-bundle/u);
-  assert.match(html, /report-style-source:data-report-canonical-theme; role:canonical-visual/u);
-  assert.match(html, /report-style-source:data-report-mobile-shell-refinement; role:functional-layout/u);
-  assert.match(html, /report-style-source:data-report-entry-intro-style; role:component-style/u);
-  assert.match(html, /report-style-source:data-report-promotion-footer-style; role:component-style/u);
-  assert.doesNotMatch(html, /report-style-source:data-report-entry-spotlight-style/u);
-  assert.doesNotMatch(html, /data-tree-polo-brand-theme|data-tree-polo-refined-theme|legacy-visual|final-visual/u);
 
   const manifest = JSON.parse(await fs.readFile(path.join(result.folderPath, 'export-manifest.json'), 'utf8'));
   assert.equal(manifest.report.safeName, canonicalName);
@@ -100,16 +84,17 @@ test('delivers folder, HTML and ZIP with the canonical Tree Polo package contrac
   const htmlBuffer = Buffer.from(html, 'utf8');
   assert.equal(htmlFile.byteLength, htmlBuffer.length);
   assert.equal(htmlFile.sha256, sha256(htmlBuffer));
-  assert.equal(manifest.files.some((file) => file.relativePath === 'images/tree-polo-logo.webp'), true);
-  assert.equal(manifest.files.some((file) => file.relativePath === 'images/tree-polo-report-background.jpg'), true);
-  assert.equal(manifest.assets.some((asset) => asset.relativePath === 'images/tree-polo-logo.webp'), true);
-  assert.equal(manifest.assets.some((asset) => asset.relativePath === 'images/tree-polo-report-background.jpg'), true);
 
   const zipEntries = await readZipArchive(result.zipPath);
   assert.equal(zipEntries.has(`${canonicalName}.html`), true);
   assert.equal(zipEntries.has('export-manifest.json'), true);
-  assert.equal(zipEntries.has('images/tree-polo-logo.webp'), true);
-  assert.equal(zipEntries.has('images/tree-polo-report-background.jpg'), true);
+});
+
+test('names are never branded twice and stay within the length limit', () => {
+  assert.equal(canonicalReportName('王小明'), `王小明${BRAND_SUFFIX}`);
+  assert.equal(canonicalReportName(`王小明${LEGACY_BRAND_SUFFIX}`), `王小明${BRAND_SUFFIX}`);
+  assert.equal(canonicalReportName(''), `未命名${BRAND_SUFFIX}`);
+  assert.ok(canonicalReportName('王'.repeat(200)).length <= 80);
 });
 
 test('keeps collision suffixes on the canonical name without exposing a legacy-name folder', async () => {
@@ -204,8 +189,6 @@ test('keeps only referenced media and produces deterministic canonical HTML and 
   assert.equal(zipEntries.has(first.reportFileName), true);
   assert.equal(zipEntries.has('videos/used.mp4'), true);
   assert.equal(zipEntries.has('videos/unused.mp4'), false);
-  assert.equal(zipEntries.has('images/tree-polo-logo.webp'), true);
-  assert.equal(zipEntries.has('images/tree-polo-report-background.jpg'), true);
 });
 
 test('desktop package enters main directly and app bridge defaults to the sole exporter', async () => {

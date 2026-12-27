@@ -47,7 +47,7 @@ test('portable reports use native video assets and contain no packaged frame-cac
 
 test('legacy export frame-cache plumbing is absent while the generator frame-cache bridge remains live', async () => {
   const [rendererBase, exporter, appBridge, main, layoutValidator] = await Promise.all([
-    fs.readFile(path.join(repositoryRoot, 'src', 'export', 'report-renderer-base.js'), 'utf8'),
+    fs.readFile(path.join(repositoryRoot, 'src', 'export', 'report-blocks.js'), 'utf8'),
     fs.readFile(path.join(repositoryRoot, 'src', 'export', 'exporter.js'), 'utf8'),
     fs.readFile(path.join(repositoryRoot, 'src', 'export', 'app-bridge.js'), 'utf8'),
     fs.readFile(path.join(repositoryRoot, 'src', 'main.js'), 'utf8'),
