@@ -8,20 +8,17 @@
 .front{position:relative;width:100%;padding:0 var(--gut) clamp(26px,5vh,46px)}
 h1{font-size:calc(min(15.4vw,44vh)*var(--fit,1));line-height:1.14;white-space:nowrap;color:var(--paper);margin-left:-.03em}
 h1 span{display:inline-block;overflow:hidden;vertical-align:top}h1 b{display:block;font-weight:inherit}
-.who{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 28px;margin-top:clamp(14px,2.6vh,28px);font-size:16px;line-height:1.5;color:#c3c6c1}
-.name{font:900 clamp(30px,3vw,54px)/1.3 var(--head);color:var(--paper)}.by{margin-left:auto}
+.who{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 28px;margin-top:clamp(14px,2.6vh,28px);font-size:clamp(16px,.94vw,24px);line-height:1.5;color:#c3c6c1}
+.name{font:900 clamp(30px,3vw,84px)/1.3 var(--head);color:var(--paper)}.by{margin-left:auto}
 .list{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:0 32px;padding:clamp(60px,14vh,150px) var(--gut)}
-.list a{font:900 21px/1.5 var(--head);color:var(--paper);text-decoration:none;padding:12px 0}
+.list a{font:900 clamp(21px,1.24vw,32px)/1.5 var(--head);color:var(--paper);text-decoration:none;padding:12px 0}
 .list a:hover{color:var(--lime)}
-/* opening: one heavy black lid with the logo on it. Light leaks in under its lower edge, a held beat, then the whole lid is lifted away */
+/* opening: one heavy black lid with the logo on it is lifted off the photograph. The only light is the photograph's own:
+   its darkening for the title comes in after the lid has gone, or the gap would open onto black */
 #lid{display:none}
 .open #lid{display:block;position:fixed;left:0;right:0;top:0;bottom:0;z-index:30;overflow:hidden;pointer-events:none}
 .slab{position:absolute;left:0;right:0;top:0;bottom:0;background:#080908}
 .grain{position:absolute;left:0;right:0;top:0;bottom:0;background:url(lid-grain.png) 0 0/80px}
-.graze{position:absolute;left:0;right:0;bottom:0;height:34vh;background:radial-gradient(46% 16% at 50% 100%,rgba(255,255,248,0.6200) 0%,rgba(255,255,248,0.4945) 8%,rgba(255,255,248,0.3859) 17%,rgba(255,255,248,0.2935) 25%,rgba(255,255,248,0.2161) 33%,rgba(255,255,248,0.1527) 42%,rgba(255,255,248,0.1023) 50%,rgba(255,255,248,0.0637) 58%,rgba(255,255,248,0.0356) 67%,rgba(255,255,248,0.0169) 75%,rgba(255,255,248,0.0059) 83%,rgba(255,255,248,0.0010) 92%,rgba(255,255,248,0.0000) 100%),radial-gradient(78% 100% at 50% 100%,rgba(226,238,214,0.2000) 0%,rgba(226,238,214,0.1541) 8%,rgba(226,238,214,0.1157) 17%,rgba(226,238,214,0.0844) 25%,rgba(226,238,214,0.0593) 33%,rgba(226,238,214,0.0397) 42%,rgba(226,238,214,0.0250) 50%,rgba(226,238,214,0.0145) 58%,rgba(226,238,214,0.0074) 67%,rgba(226,238,214,0.0031) 75%,rgba(226,238,214,0.0009) 83%,rgba(226,238,214,0.0001) 92%,rgba(226,238,214,0.0000) 100%)}
-.leak{position:absolute;left:0;right:0;top:100%;height:60px;background:radial-gradient(62% 100% at 50% 0,rgba(255,255,250,1.0000) 0%,rgba(255,255,250,0.8776) 8%,rgba(255,255,250,0.7607) 17%,rgba(255,255,250,0.6495) 25%,rgba(255,255,250,0.5443) 33%,rgba(255,255,250,0.4455) 42%,rgba(255,255,250,0.3536) 50%,rgba(255,255,250,0.2690) 58%,rgba(255,255,250,0.1925) 67%,rgba(255,255,250,0.1250) 75%,rgba(255,255,250,0.0680) 83%,rgba(255,255,250,0.0241) 92%,rgba(255,255,250,0.0000) 100%)}
-.edge{position:absolute;left:0;right:0;bottom:0;height:1px;background:linear-gradient(90deg,rgba(255,255,250,0) 4%,rgba(255,255,250,.9) 38%,#fff 50%,rgba(255,255,250,.9) 62%,rgba(255,255,250,0) 96%)}
-.under{position:absolute;left:0;right:0;top:100%;height:24vh;background:linear-gradient(rgba(4,5,4,0.9200) 0%,rgba(4,5,4,0.7866) 8%,rgba(4,5,4,0.6626) 17%,rgba(4,5,4,0.5481) 25%,rgba(4,5,4,0.4434) 33%,rgba(4,5,4,0.3487) 42%,rgba(4,5,4,0.2642) 50%,rgba(4,5,4,0.1903) 58%,rgba(4,5,4,0.1273) 67%,rgba(4,5,4,0.0759) 75%,rgba(4,5,4,0.0366) 83%,rgba(4,5,4,0.0105) 92%,rgba(4,5,4,0.0000) 100%)}
 .brand{position:absolute;left:50%;top:50%;width:min(82vw,120vh,1080px);transform:translate(-50%,-50%)}
 .brand .mark{width:100%;height:auto}.brand .dim{opacity:.13;filter:grayscale(1)}/* 12px wider than the logo all round: a layer edge touching a letter shows as a bright line */
 .brand .lit{position:absolute;left:-12px;right:-12px;top:-12px;bottom:-12px;overflow:hidden}.brand .lit .mark{padding:12px}
@@ -30,16 +27,16 @@ h1 span{display:inline-block;overflow:hidden;vertical-align:top}h1 b{display:blo
 @keyframes sweep{from{transform:translateX(-66.6667%)}}@keyframes steady{from{transform:translateX(200%)}}
 @keyframes show{from{opacity:0}}@keyframes gone{to{opacity:0}}
 @keyframes push{from{transform:scale(1.34)}}@keyframes up{from{transform:translateY(105%)}}
-@keyframes lift{0%{transform:none;animation-timing-function:cubic-bezier(.2,.8,.2,1)}12%,30%{transform:translateY(-5px);animation-timing-function:cubic-bezier(.74,0,.18,1)}100%{transform:translateY(-102%)}}
-.open .slab{animation:lift 2.1s 1.6s both}
-.open .graze,.open .edge,.open .leak{animation:show .6s ease-out 1.6s both}.open .leak{animation:show .5s ease-out 1.6s both,gone .3s ease-in 2.2s forwards}.open .graze{animation:show .7s ease-out 1.6s both,gone .7s ease-in 2.6s forwards}.open .under{animation:show .4s linear 2.35s both}
-.open .pic{animation:push 2.7s cubic-bezier(.16,.7,.2,1) 2.2s both}
-.open h1 b{animation:up 1s cubic-bezier(.16,.8,.2,1) 3.05s both}.open h1 span+span b{animation-delay:3.2s}
-.open .who,.open .bar,.open .next{animation:show .8s ease 3.8s both}
+@keyframes lift{to{transform:translateY(-102%)}}
+.open .slab{animation:lift 1.6s cubic-bezier(.74,0,.18,1) 1.75s both}
+.open .shade{animation:show 1.1s ease 2.35s both}
+.open .pic{animation:push 2.7s cubic-bezier(.16,.7,.2,1) 1.85s both}
+.open h1 b{animation:up 1s cubic-bezier(.16,.8,.2,1) 2.75s both}.open h1 span+span b{animation-delay:2.9s}
+.open .who,.open .bar,.open .next{animation:show .8s ease 3.5s both}
 /* chapters */
 section{padding:clamp(80px,17vh,190px) var(--gut)}
 section>*+*{margin-top:clamp(48px,9vh,96px)}
-.col{margin-left:36%;max-width:780px}
+.col{margin-left:36%;max-width:41em}
 .row h2+.col{margin-top:clamp(40px,8vh,84px)}
 .col>*+*{margin-top:1.3em}
 h2{font-size:calc(clamp(54px,9.6vw,168px)*var(--fit,1));line-height:1.16;color:var(--paper)}h2 span{white-space:nowrap}h2.long{--fit:.58}h2.long span{white-space:normal;overflow-wrap:anywhere}

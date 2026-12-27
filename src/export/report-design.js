@@ -9,7 +9,7 @@ const { subsetHeadingFont } = require('./heading-font');
 const FOLDER = path.join(__dirname, 'report-design');
 const MEDIA_TYPES = { '.jpg': 'image/jpeg', '.png': 'image/png', '.woff2': 'font/woff2' };
 const DESIGNS = Object.freeze({
-  first: { styles: ['shared.css', 'first.css'], font: 'heading-serif', openingTime: 4900 },
+  first: { styles: ['shared.css', 'first.css'], font: 'heading-serif', openingTime: 4600 },
   mid: { styles: ['shared.css', 'cycle.css'], font: 'heading-sans', openingTime: 1900 },
   monthly: { styles: ['shared.css', 'cycle.css', 'monthly.css'], font: 'heading-sans', openingTime: 3600 },
 });

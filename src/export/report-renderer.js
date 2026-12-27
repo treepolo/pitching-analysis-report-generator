@@ -40,7 +40,6 @@ function renderNavigation(sections) {
   return `<nav class="list" id="chapters" aria-label="段落">${sections.map(({ id, title }) => `<a href="#${id}">${escapeHtml(title)}</a>`).join('')}</nav>`;
 }
 
-// A mid-cycle cover ends above the fold, so its text already shows there is more.
 const renderNext = (target) => (target
   ? `<a class="next" href="#${target}">往下滑<svg viewBox="0 0 20 11" aria-hidden="true"><path d="M1 1l9 9 9-9"/></svg></a>` : '');
 
@@ -49,6 +48,13 @@ function renderFirstCover(report, next) {
     + '<h1><span><b>投球分析</b></span><span><b>報告</b></span></h1>'
     + `<div class="who"><p class="name">${escapeHtml(report.playerName)}</p><p class="when">${dateParts(report).full}</p><p class="by">by <b>小樹Polo</b></p></div>`
     + `</div>${next}</div>`;
+}
+
+// The digit 1 has wide sides: draw its neighbours in.
+function onesClass(number) {
+  const digits = String(number);
+  const names = [digits.startsWith('1') && 'l1', digits.endsWith('1') && 'r1'].filter(Boolean).join(' ');
+  return names && ` class="${names}"`;
 }
 
 function renderCycleCover(report, navigation, next) {
@@ -63,7 +69,7 @@ function renderCycleCover(report, navigation, next) {
     + `<div class="who"><p class="kind">${KIND_LABELS[kind]}</p>`
     + `<h1${long ? ' class="long"' : ''} style="--n:${Math.max(3, nameWidth(playerName)).toFixed(1)}">${escapeHtml(playerName)}</h1>`
     + '<p class="by">投球分析報告 by <b>小樹Polo</b></p></div>'
-    + `<div class="nth"><p class="count">第<b>${number}</b>次</p><p class="when"><b>${period}</b><span>${short}</span></p>${strip}</div>`
+    + `<div class="nth"><p class="count">第<b${onesClass(number)}>${number}</b>次</p><p class="when"><b>${period}</b><span>${short}</span></p>${strip}</div>`
     + `${navigation}${next}</div>`;
 }
 
@@ -117,8 +123,8 @@ function renderSection({ id, title, blocks }, byId) {
 
 function renderLid() {
   const logo = design.logo();
-  return '<div id="lid" aria-hidden="true"><div class="slab"><div class="under"></div><div class="leak"></div><div class="graze"></div>'
-    + `<div class="grain"></div><div class="edge"></div><div class="brand"><div class="dim">${logo}</div><div class="lit"><div class="sweep">${logo}</div></div></div></div></div>`;
+  return '<div id="lid" aria-hidden="true"><div class="slab"><div class="grain"></div>'
+    + `<div class="brand"><div class="dim">${logo}</div><div class="lit"><div class="sweep">${logo}</div></div></div></div></div>`;
 }
 
 function headingCharacters(body) {
@@ -144,7 +150,7 @@ function renderReportHtml(reportDocument, { assetManifest = [], opening = true }
     .filter((section) => section.html);
   const navigation = renderNavigation(rendered.filter((section) => section.title));
   const counted = isCounted(report.kind);
-  const next = report.kind === 'mid' ? '' : renderNext(!counted && navigation ? 'chapters' : rendered[0]?.id);
+  const next = renderNext(!counted && navigation ? 'chapters' : rendered[0]?.id);
   const annotations = collectAnnotationPayload({ sections });
   const logo = design.logo();
   const hasPlayer = rendered.some((section) => section.html.includes('data-native-frame-player-block'));
