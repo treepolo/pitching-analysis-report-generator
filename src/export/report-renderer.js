@@ -37,17 +37,21 @@ function dateParts(report) {
 
 function renderNavigation(sections) {
   if (sections.length === 0) return '';
-  return `<nav class="list" aria-label="段落">${sections.map(({ id, title }) => `<a href="#${id}">${escapeHtml(title)}</a>`).join('')}</nav>`;
+  return `<nav class="list" id="chapters" aria-label="段落">${sections.map(({ id, title }) => `<a href="#${id}">${escapeHtml(title)}</a>`).join('')}</nav>`;
 }
 
-function renderFirstCover(report) {
+// A mid-cycle cover ends above the fold, so its text already shows there is more.
+const renderNext = (target) => (target
+  ? `<a class="next" href="#${target}">往下滑<svg viewBox="0 0 20 11" aria-hidden="true"><path d="M1 1l9 9 9-9"/></svg></a>` : '');
+
+function renderFirstCover(report, next) {
   return '<div class="cover" id="cover"><div class="pic"></div><div class="shade"></div><div class="front">'
     + '<h1><span><b>投球分析</b></span><span><b>報告</b></span></h1>'
     + `<div class="who"><p class="name">${escapeHtml(report.playerName)}</p><p class="when">${dateParts(report).full}</p><p class="by">by <b>小樹Polo</b></p></div>`
-    + '</div></div>';
+    + `</div>${next}</div>`;
 }
 
-function renderCycleCover(report, navigation) {
+function renderCycleCover(report, navigation, next) {
   const { playerName, number, kind } = report;
   const { period, short } = dateParts(report);
   const long = [...playerName].length > LONG_NAME;
@@ -60,7 +64,7 @@ function renderCycleCover(report, navigation) {
     + `<h1${long ? ' class="long"' : ''} style="--n:${Math.max(3, nameWidth(playerName)).toFixed(1)}">${escapeHtml(playerName)}</h1>`
     + '<p class="by">投球分析報告 by <b>小樹Polo</b></p></div>'
     + `<div class="nth"><p class="count">第<b>${number}</b>次</p><p class="when"><b>${period}</b><span>${short}</span></p>${strip}</div>`
-    + `${navigation}</div>`;
+    + `${navigation}${next}</div>`;
 }
 
 function renderSection({ id, title, blocks }, byId) {
@@ -114,16 +118,16 @@ function renderSection({ id, title, blocks }, byId) {
 function renderLid() {
   const logo = design.logo();
   return '<div id="lid" aria-hidden="true"><div class="slab"><div class="under"></div><div class="leak"></div><div class="graze"></div>'
-    + `<div class="grain"></div><div class="edge"></div><div class="brand"><div class="dim">${logo}</div><div class="lit">${logo}</div></div></div></div>`;
+    + `<div class="grain"></div><div class="edge"></div><div class="brand"><div class="dim">${logo}</div><div class="lit"><div class="sweep">${logo}</div></div></div></div></div>`;
 }
 
 function headingCharacters(body) {
-  const parts = [...body.matchAll(/<(h1|h2|h3|strong|dd|nav|p class="(?:kind|name|count|when)")\b[^>]*>([\s\S]*?)<\/(?:h1|h2|h3|strong|dd|nav|p)>/gu)];
+  const parts = [...body.matchAll(/<(h1|h2|h3|strong|dd|nav|p class="(?:kind|name|count|when)")(?=[\s>])[^>]*>([\s\S]*?)<\/(?:h1|h2|h3|strong|dd|nav|p)>/gu)];
   const text = parts.map((match) => match[2].replace(/<[^>]+>/gu, '')).join('');
   return `${text.replace(/&(amp|lt|gt|quot|#39);/gu, '')}&<>"'0123456789${CLOSING}`;
 }
 
-function renderReportHtml(reportDocument, { assetManifest = [] } = {}) {
+function renderReportHtml(reportDocument, { assetManifest = [], opening = true } = {}) {
   if (reportDocument === null || typeof reportDocument !== 'object' || Array.isArray(reportDocument)) {
     throw new ExportValidationError('Report document is required');
   }
@@ -140,12 +144,13 @@ function renderReportHtml(reportDocument, { assetManifest = [] } = {}) {
     .filter((section) => section.html);
   const navigation = renderNavigation(rendered.filter((section) => section.title));
   const counted = isCounted(report.kind);
+  const next = report.kind === 'mid' ? '' : renderNext(!counted && navigation ? 'chapters' : rendered[0]?.id);
   const annotations = collectAnnotationPayload({ sections });
   const logo = design.logo();
   const hasPlayer = rendered.some((section) => section.html.includes('data-native-frame-player-block'));
 
   const body = `${counted ? '' : renderLid()}<header class="bar"><a class="logo" href="#cover">${logo}</a><span id="here"></span><button type="button" id="again">重播開場</button>${hasPlayer ? '<button type="button" data-report-help-open aria-haspopup="dialog">使用教學</button>' : ''}<div id="read"></div></header>
-${counted ? renderCycleCover(report, report.kind === 'monthly' ? navigation : '') : `${renderFirstCover(report)}\n${navigation}`}
+${counted ? renderCycleCover(report, report.kind === 'monthly' ? navigation : '', next) : `${renderFirstCover(report, next)}\n${navigation}`}
 <main>${rendered.map((section) => section.html).join('\n')}</main>
 <footer><p>${CLOSING}</p><nav>${LINKS.map(([name, url]) => `<a href="${url}" target="_blank" rel="noopener noreferrer">${name}</a>`).join('')}</nav><div class="end"><span class="logo">${logo}</span></div></footer>
 ${report.kind === 'monthly' ? `<div id="ident" aria-hidden="true"><span class="logo">${logo}</span></div>` : ''}${hasPlayer ? helpMarkup() : ''}`;
@@ -168,8 +173,7 @@ ${report.kind === 'monthly' ? `<div id="ident" aria-hidden="true"><span class="l
 <title>${escapeHtml(title)}</title>
 <style>
 ${design.renderStyles(report.kind, headingCharacters(body))}</style>
-<script>if(!matchMedia('(prefers-reduced-motion:reduce)').matches)document.documentElement.classList.add('open')</script>
-</head>
+${opening ? "<script>if(!matchMedia('(prefers-reduced-motion:reduce)').matches)document.documentElement.classList.add('open','hold')</script>\n" : ''}</head>
 <body>
 ${body}
 ${scripts}
@@ -178,4 +182,4 @@ ${scripts}
 `;
 }
 
-module.exports = { renderReportHtml, toPortableReportDocument: toReportDocument };
+module.exports = { headingCharacters, renderReportHtml, toPortableReportDocument: toReportDocument };

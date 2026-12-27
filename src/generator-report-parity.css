@@ -438,5 +438,10 @@ body.document-app .report-details {
   border: 0;
   border-bottom: 1px solid var(--report-line);
 }
+body.document-app .cover-preview { flex: 1 0 100%; margin: 0 0 4px; aspect-ratio: 16 / 9; background: #0a0b0a; }
+body.document-app .cover-preview img { display: block; width: 100%; height: 100%; }
+body.document-app .cover-preview img[hidden] { display: none; }
+body.document-app .report-details :disabled { opacity: .45; }
+body.document-app .report-details-note { flex: 1 0 100%; margin: 0; color: var(--report-muted); font-size: 12px; }
 body.document-app .report-details label { display: grid; gap: 4px; color: var(--report-muted); font-size: 12px; }
 body.document-app .report-details input[type="number"] { width: 5.5rem; }

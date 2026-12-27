@@ -34,6 +34,7 @@ const {
   readFrameCache,
 } = require('./media');
 const { resolveProjectRelativePath } = require('./media/path-policy');
+const { renderCoverPreview } = require('./cover-preview');
 const { nextZoomLevel, zoomDirectionForInput } = require('./zoom');
 
 const APP_ROOT = path.resolve(app.getAppPath());
@@ -414,6 +415,10 @@ function registerIpc() {
   ipcMain.handle('project:save', (event, project) => {
     assertTrustedSender(event);
     return projectStore.saveProject(project);
+  });
+  ipcMain.handle('project:cover-preview', (event, project) => {
+    assertTrustedSender(event);
+    return renderCoverPreview(project);
   });
   ipcMain.handle('project:pick-text', async (event) => {
     const senderWindow = assertTrustedSender(event);

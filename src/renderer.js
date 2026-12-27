@@ -63,7 +63,9 @@ const elements = {
   newProjectForm: document.querySelector('#new-project-form'),
   newProjectKind: document.querySelector('#new-project-kind'),
   newProjectPlayer: document.querySelector('#new-project-player'),
-  reportDetails: document.querySelector('#report-details'),
+  reportFields: [...document.querySelectorAll('[data-report-field]')],
+  reportDetailsNote: document.querySelector('#report-details-note'),
+  coverPreview: document.querySelector('#cover-preview'),
   newProjectName: document.querySelector('#new-project-name'),
   newProjectDialog: document.querySelector('#new-project-dialog'),
   saveProject: document.querySelector('#save-project'),
@@ -3430,9 +3432,9 @@ function renderEditor() {
   if (elements.importMedia) elements.importMedia.disabled = !project;
   renderBlockCanvas();
   renderExportControls();
+  renderReportDetails();
   if (!project) return;
 
-  renderReportDetails();
   if (elements.projectTitle) elements.projectTitle.textContent = project.displayName;
   if (elements.projectMeta) elements.projectMeta.textContent = `本機優先文件 · ${formatDate(project.updatedAt)}`;
 }
@@ -3441,19 +3443,64 @@ function renderEditor() {
 // the player's other documents until the coach types another number.
 function renderReportDetails() {
   const project = state.activeProject;
-  if (!elements.reportDetails || !project) return;
+  for (const field of elements.reportFields) field.disabled = !project;
+  if (!project) return;
   const { report } = project;
   const shown = {
     ...report,
     period: report.period || report.date?.slice(0, 7) || '',
     date: report.date || '',
   };
-  for (const field of elements.reportDetails.querySelectorAll('[data-report-field]')) {
+  for (const field of elements.reportFields) {
     field.value = shown[field.dataset.reportField];
     if (field.dataset.reportField === 'playerName') field.placeholder = project.displayName;
   }
   const counted = reportDetailsApi.isCounted(report.kind);
-  for (const label of elements.reportDetails.querySelectorAll('[data-counted]')) label.hidden = !counted;
+  for (const field of elements.reportFields) {
+    if (field.closest('[data-counted]')) {
+      field.disabled = !counted;
+      if (!counted) field.value = '';
+    }
+  }
+  elements.reportDetailsNote.textContent = counted
+    ? '次數依同一位選手自動接續，可以直接改。'
+    : '首次交付不顯示次數和月份；改成中期檢查或例行報告就能填。';
+  scheduleCoverPreview();
+}
+
+let coverPreviewTimer = 0;
+let coverPreviewShown = '';
+let coverPreviewWanted = '';
+
+// Draws the cover again when something on it has changed.
+function scheduleCoverPreview() {
+  const project = state.activeProject;
+  if (!project) return;
+  const { id, displayName, reportTitle, report } = project;
+  const sections = project.sections.map((section) => ({
+    title: section.title,
+    blocks: section.blocks.map(({ content, mediaAssetId, left, right }) => ({
+      content, mediaAssetId, left: Boolean(left), right: Boolean(right),
+    })),
+  }));
+  const wanted = { id, displayName, reportTitle, report, sections };
+  const key = JSON.stringify(wanted);
+  if (key === coverPreviewWanted) return;
+  if (id !== coverPreviewShown) elements.coverPreview.hidden = true;
+  coverPreviewWanted = key;
+  clearTimeout(coverPreviewTimer);
+  coverPreviewTimer = setTimeout(async () => {
+    try {
+      const picture = await window.pitchingApp.previewCover(wanted);
+      if (key !== coverPreviewWanted) return;
+      elements.coverPreview.src = picture;
+      elements.coverPreview.hidden = false;
+      coverPreviewShown = id;
+    } catch (error) {
+      // The preview is only a help: without it the document still works.
+      console.error('Cover preview failed', error);
+    }
+  }, 350);
 }
 
 function handleReportDetailsChange(event) {
@@ -3547,6 +3594,7 @@ async function persistActiveProject() {
         state.activeProject = saved;
         const listed = state.projects.find((entry) => entry.id === saved.id);
         if (listed) listed.report = saved.report;
+        scheduleCoverPreview();
         state.dirty = false;
         renderProjects();
         renderPreview();
@@ -3725,7 +3773,7 @@ async function removeMedia(assetId) {
   }
 }
 
-elements.reportDetails?.addEventListener('change', handleReportDetailsChange);
+for (const field of elements.reportFields) field.addEventListener('change', handleReportDetailsChange);
 
 if (elements.newProjectForm) {
   elements.newProjectForm.addEventListener('submit', async (event) => {

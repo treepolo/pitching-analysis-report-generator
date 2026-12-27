@@ -141,9 +141,20 @@ function renderInlineVideoRuntime() {
     const side = video.closest('[data-native-frame-player]') || video;
     side.addEventListener('pointerdown', () => activate(video), { passive: true });
     side.addEventListener('focusin', () => activate(video));
-    if (observer) observer.observe(video);
-    else activate(video);
   });
+  // Unpacking a video is heavy work: leave the opening alone until it is over.
+  const watch = () => videos.forEach((video) => (observer ? observer.observe(video) : activate(video)));
+  const page = document.documentElement;
+  const opening = () => page.classList.contains('open');
+  if (!opening()) watch();
+  else {
+    const ended = new MutationObserver(() => {
+      if (opening()) return;
+      ended.disconnect();
+      watch();
+    });
+    ended.observe(page, { attributes: true, attributeFilter: ['class'] });
+  }
 
   window.addEventListener('pagehide', () => {
     objectUrls.forEach((objectUrl) => URL.revokeObjectURL(objectUrl));

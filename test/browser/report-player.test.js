@@ -458,3 +458,25 @@ test('report: keys never reach the player while the tutorial is open', { skip },
   await page.close();
   assert.deepEqual(result, { whileOpen: 10, afterClosing: 11 });
 });
+
+test('report: the opening waits for the page, then plays from its first picture to its end', { skip }, async () => {
+  const page = await openReport(['cfr-30.mp4'], single());
+  const result = await page.run(async () => {
+    const root = document.documentElement;
+    const lid = document.querySelector('.slab');
+    const time = () => lid.getAnimations()[0].currentTime;
+    root.classList.add('open', 'hold');
+    await sleep(300);
+    const held = time();
+    document.querySelector('#again').click();
+    const started = performance.now();
+    await sleep(500);
+    const moving = time() > 0;
+    await until(() => !root.classList.contains('open'), 'the opening to end');
+    return { held, moving, lasted: performance.now() - started };
+  });
+  await page.close();
+  assert.equal(result.held, 0);
+  assert.equal(result.moving, true);
+  assert.ok(result.lasted > 4800, `played in full: ${result.lasted}`);
+});

@@ -143,7 +143,7 @@ test('generator: the cover fields are saved, and a counted kind continues the pl
     };
     const saved = () => until(() => !state.dirty && !state.saveInFlight, 'the document to be saved');
     await openProject(first);
-    const hiddenForFirstDelivery = field('number').closest('label').hidden;
+    const lockedForFirstDelivery = field('number').disabled;
     type('kind', 'mid');
     type('playerName', '王小明');
     type('number', '4');
@@ -156,13 +156,54 @@ test('generator: the cover fields are saved, and a counted kind continues the pl
     await saved();
     const suggested = field('number').value;
     await openProject(first);
-    return { hiddenForFirstDelivery, period, suggested, stored: state.activeProject.report, shown: field('number').value };
+    return { lockedForFirstDelivery, period, suggested, stored: state.activeProject.report, shown: field('number').value };
   }, projects.slow, projects.fast);
   assert.deepEqual(result, {
-    hiddenForFirstDelivery: true,
+    lockedForFirstDelivery: true,
     period: '2026-12',
     suggested: '5',
     stored: { kind: 'mid', playerName: '王小明', number: 4, period: null, date: '2026-12-18' },
     shown: '4',
   });
+});
+
+test('generator: the cover preview is drawn, and follows the kind chosen in the toolbar', { skip }, async () => {
+  const corners = await page.run(async (project) => {
+    const picture = document.querySelector('#cover-preview');
+    // The lower left corner: dark photo on a first delivery, light paper on a mid-cycle check.
+    const corner = async () => {
+      await picture.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = 1;
+      canvas.height = 1;
+      const context = canvas.getContext('2d');
+      context.drawImage(picture, 4, picture.naturalHeight - 8, 4, 4, 0, 0, 1, 1);
+      return context.getImageData(0, 0, 1, 1).data[0];
+    };
+    // How much of the title's area is as bright as its letters.
+    const titleInk = async () => {
+      await picture.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = 200;
+      canvas.height = 40;
+      const context = canvas.getContext('2d');
+      const { naturalWidth: width, naturalHeight: height } = picture;
+      context.drawImage(picture, width * 0.05, height * 0.64, width * 0.9, height * 0.2, 0, 0, 200, 40);
+      const { data } = context.getImageData(0, 0, 200, 40);
+      return data.filter((value, index) => index % 4 === 0 && value > 200).length / 8000;
+    };
+    await openProject(project);
+    await until(() => !picture.hidden, 'the first preview');
+    const before = picture.src;
+    const first = await corner();
+    const title = await titleInk();
+    const kind = document.querySelector('.export-command-group [data-report-field="kind"]');
+    kind.value = 'mid';
+    kind.dispatchEvent(new Event('change', { bubbles: true }));
+    await until(() => picture.src !== before, 'the new preview');
+    return { first, title, mid: await corner() };
+  }, projects.unknown);
+  assert.ok(corners.first < 40, `first delivery is dark: ${corners.first}`);
+  assert.ok(corners.title > 0.15, `the title is drawn: ${corners.title}`);
+  assert.ok(corners.mid > 200, `mid-cycle check is light: ${corners.mid}`);
 });

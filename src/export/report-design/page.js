@@ -23,12 +23,32 @@
   document.fonts?.ready.then(fit);
   fit();
 
-  // The opening is CSS only. A tap or key ends it, and that tap does nothing else.
+  // The opening is CSS only. It waits on its first picture (hold) until the page
+  // has loaded and frames come steadily, or a big report would skip parts of it.
+  // A tap or key ends it, and that tap does nothing else.
   let timer = 0;
   let endedByTap = false;
   const opening = () => root.classList.contains('open');
-  const stop = () => { clearTimeout(timer); root.classList.remove('open'); };
-  const start = () => { root.classList.add('open'); timer = setTimeout(stop, openingTime); };
+  const stop = () => { clearTimeout(timer); root.classList.remove('open', 'hold'); };
+  const start = () => { root.classList.add('open'); root.classList.remove('hold'); timer = setTimeout(stop, openingTime); };
+  const wait = (time) => new Promise((resolve) => { setTimeout(resolve, time); });
+  const loaded = () => new Promise((resolve) => {
+    if (document.readyState === 'complete') resolve();
+    else addEventListener('load', resolve, { once: true });
+  });
+  const steadyFrames = () => new Promise((resolve) => {
+    let last = 0;
+    let steady = 0;
+    let left = 60;
+    const frame = (now) => {
+      steady = last && now - last < 40 ? steady + 1 : 0;
+      last = now;
+      left -= 1;
+      if (steady >= 4 || left === 0) resolve();
+      else requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  });
   addEventListener('pointerdown', () => { endedByTap = opening(); stop(); }, true);
   addEventListener('keydown', stop, true);
   addEventListener('click', (event) => {
@@ -37,7 +57,11 @@
     event.preventDefault();
     event.stopPropagation();
   }, true);
-  if (opening()) timer = setTimeout(stop, openingTime);
+  if (opening()) {
+    Promise.race([Promise.all([loaded(), document.fonts?.ready]), wait(4000)])
+      .then(steadyFrames)
+      .then(() => { if (opening() && root.classList.contains('hold')) start(); });
+  }
   document.querySelector('#again').addEventListener('click', () => {
     stop();
     scrollTo({ top: 0, behavior: 'instant' });

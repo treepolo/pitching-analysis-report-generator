@@ -64,3 +64,15 @@ test('a report without video has no player tutorial', () => {
   const html = body(render({ kind: 'first' }));
   assert.doesNotMatch(html, /data-report-help-open|nativeFramePlayerKeyboardBound/u);
 });
+
+test('the cover says how to go on, and where that leads', () => {
+  assert.match(body(render({ kind: 'first' })), /<a class="next" href="#chapters">往下滑/u);
+  assert.match(body(render({ kind: 'monthly' })), /<a class="next" href="#section-1">往下滑/u);
+  assert.doesNotMatch(body(render({ kind: 'monthly' }, [])), /class="next"/u);
+});
+
+test('every character on the cover that uses the heading font is in it', () => {
+  const { headingCharacters } = require('../../src/export/report-renderer');
+  const characters = headingCharacters('<p class="kind">例行</p><p class="name">施嘉韙</p><p class="count">第<b>5</b>次</p><p class="when">月</p>');
+  for (const character of '例行施嘉韙第次月') assert.ok(characters.includes(character), character);
+});

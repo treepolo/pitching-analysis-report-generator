@@ -48,6 +48,13 @@
 
         <div class="command-group export-command-group">
           <button id="choose-export-directory" class="button button-quiet" type="button" disabled>選擇資料夾</button>
+          <label class="compact-control">報告種類
+            <select data-report-field="kind" disabled>
+              <option value="first">首次交付</option>
+              <option value="mid">中期檢查</option>
+              <option value="monthly">例行報告</option>
+            </select>
+          </label>
           <label class="compact-control" for="export-kind">匯出
             <select id="export-kind" disabled>
               <option value="folder">資料夾</option>
@@ -82,6 +89,9 @@
         </header>
 
         <fieldset id="report-details" class="report-details" aria-label="報告封面">
+          <figure class="cover-preview">
+            <img id="cover-preview" alt="封面預覽" hidden />
+          </figure>
           <label>報告種類
             <select data-report-field="kind">
               <option value="first">首次交付</option>
@@ -101,6 +111,7 @@
           <label>交付日期
             <input data-report-field="date" type="date" />
           </label>
+          <p id="report-details-note" class="report-details-note"></p>
         </fieldset>
 
         <div class="document-status-row">

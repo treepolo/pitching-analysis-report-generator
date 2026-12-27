@@ -448,6 +448,7 @@ contextBridge.exposeInMainWorld('pitchingApp', Object.freeze({
   ),
   openProject: (projectId) => ipcRenderer.invoke('project:open', assertProjectId(projectId)),
   saveProject: (project) => ipcRenderer.invoke('project:save', assertProjectPayload(project)),
+  previewCover: (project) => ipcRenderer.invoke('project:cover-preview', assertProjectPayload(project)),
   pickTextFile: () => ipcRenderer.invoke('project:pick-text'),
   insertTextBlock: (payload) => ipcRenderer.invoke('project:insert-text', assertTextImportPayload(payload)),
   listMedia: (projectId) => ipcRenderer.invoke('media:list', assertProjectId(projectId)),
