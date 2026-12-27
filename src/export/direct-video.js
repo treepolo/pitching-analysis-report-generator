@@ -537,13 +537,26 @@ function directVideoFactory() {
 
     dragging(within = 1500) { return this.paused && now() - this.movedAt < within; }
 
+    // Who may take a decoder from whom: only the video the reader is using now
+    // from one left earlier. Equals wait for each other. If they did not, each
+    // would undo the other's work and start over, without end.
+    claim() { return !this.paused ? Infinity : this.dragging() ? this.movedAt : -Infinity; }
+
+    // Decoders and previews need much memory, so only a few players have them.
+    // Answers whether this one has its decoder; if not, its turn is still to come.
     open() {
-      const at = awake.indexOf(this);
-      if (at >= 0) awake.splice(at, 1);
-      awake.unshift(this);
-      // Decoders and previews are scarce on phones: older players give theirs up.
-      awake.filter((player, i) => i >= AWAKE_LIMIT && player.paused).forEach((player) => player.sleep());
-      if (this.decoder) return;
+      const others = awake.filter((player) => player !== this);
+      const claim = this.claim();
+      while (others.length >= AWAKE_LIMIT) {
+        const least = others.reduce((a, b) => (b.job() === null || (a.job() !== null && b.claim() < a.claim()) ? b : a));
+        if (least.job() !== null && least.claim() >= claim) {
+          if (this.paused) return false;
+          break;
+        }
+        others.splice(others.indexOf(least), 1);
+        least.sleep();
+      }
+      awake.push(this);
       const decoder = new VideoDecoder({
         output: (picture) => { if (this.decoder === decoder) this.receive(picture); else picture.close(); },
         error: () => { if (this.decoder === decoder) this.fail(); },
@@ -554,6 +567,7 @@ function directVideoFactory() {
       this.decoder = decoder;
       this.expected = new Set();
       this.next = null;
+      return true;
     }
 
     sleep() {
@@ -562,6 +576,8 @@ function directVideoFactory() {
       const { decoder } = this;
       this.decoder = null;
       this.next = null;
+      this.loaded = null;
+      this.loadedGroup = -1;
       if (decoder && decoder.state !== 'closed') decoder.close();
       this.release();
       this.relax();
@@ -797,7 +813,10 @@ function directVideoFactory() {
       for (;;) {
         const job = this.active ? this.job() : null;
         if (!job) return;
-        if (!this.decoder) this.open();
+        if (!this.decoder && !this.open()) {
+          await new Promise((resolve) => { this.wake = resolve; setTimeout(resolve, 30); });
+          continue;
+        }
         const { decoder } = this;
         const busy = decoder.decodeQueueSize >= this.queueLimit() || this.copying > 8;
         if (job.wait || busy) {
@@ -827,6 +846,7 @@ function directVideoFactory() {
             const members = groups[sample.group];
             const from = Math.min(...members.map(({ at }) => at));
             const bytes = await this.blob.slice(from, Math.max(...members.map(({ at, size }) => at + size))).arrayBuffer();
+            if (this.decoder !== decoder) continue;
             Object.assign(this, { loadedGroup: sample.group, loadedFrom: from, loaded: new Uint8Array(bytes) });
             continue;
           }

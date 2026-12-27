@@ -41,7 +41,7 @@ Updated: 2026-12-27
 
 ## Verification
 
-- 2026-12-27 三種報告：完整測試 382 項通過、0 失敗、0 skip；另以 WebKitGTK 開啟三種實際輸出，並以 `report-opener` 開啟含標註與直式影片的輸出（Chromium）。仍未在真實 iPad 驗收。
+- 2026-12-27 三種報告：完整測試 384 項通過、0 失敗、0 skip；另以 WebKitGTK 開啟三種實際輸出，並以 `report-opener` 開啟含標註與直式影片的輸出（Chromium）。仍未在真實 iPad 驗收。
 - 2026-12-26 新增 `test/browser/`：用 Electron 實際操作產生器與輸出報告，讀取影片畫面內的幀碼，比對編號、畫面與標註。這組測試對修正前的播放器有 14／17 項失敗。Linux 需要 display（例如 `xvfb-run`）；無法執行時會標為 skip，此時播放器視為未測試。
 - 2026-12-26 輸出報告另以 WebKitGTK 2.52 手動檢查單影片（30、29.97、240 fps 與不固定影格）、混合影格率雙影片與區段循環。
 - 2026-08-31 逐幀標註新增 9 個專項 unit/contract/source tests；當時本地專項執行結果為 9 pass、0 fail。

@@ -66,6 +66,7 @@ function renderInlineVideoRuntime() {
   const payloads = new Map();
   const materialized = new Map();
   const pending = new WeakSet();
+  const margin = 400;
   let decodeQueue = Promise.resolve();
 
   document.querySelectorAll('script[' + payloadAttribute + ']').forEach((node) => {
@@ -108,14 +109,25 @@ function renderInlineVideoRuntime() {
     try { video.dispatchEvent(new Event('error')); } catch {}
   };
 
+  // Scrolled past before its turn came: the videos the reader stopped at go first.
+  const isNear = (video) => {
+    const { top, bottom } = video.getBoundingClientRect();
+    return bottom > -margin && top < window.innerHeight + margin;
+  };
+
   const activate = (video) => {
     if (!video || pending.has(video) || video.dataset.treePoloInlineVideoReady === 'true') return;
     const key = video.getAttribute(sourceAttribute);
     if (!key) return;
     pending.add(video);
     decodeQueue = decodeQueue
-      .then(() => materialize(key))
-      .then(async ({ blob, objectUrl }) => {
+      .then(async () => {
+        if (observer && !isNear(video)) {
+          pending.delete(video);
+          observer.observe(video);
+          return;
+        }
+        const { blob, objectUrl } = await materialize(key);
         await video.attachDirectVideo?.(blob);
         if (!video.isConnected) return;
         video.src = objectUrl;
@@ -135,7 +147,7 @@ function renderInlineVideoRuntime() {
         observer.unobserve(entry.target);
         activate(entry.target);
       });
-    }, { rootMargin: '400px 0px' })
+    }, { rootMargin: margin + 'px 0px' })
     : null;
 
   videos.forEach((video) => {

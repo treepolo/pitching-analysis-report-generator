@@ -147,6 +147,72 @@ for (const slowDecoder of [false, true]) {
   });
 }
 
+test('direct: racing past many videos starts few decoders, and every video still works', { skip }, async () => {
+  // Decoders that take their time to start, as those of graphics cards do.
+  const slowStart = () => {
+    globalThis.decoders = { made: 0, open: 0, most: 0 };
+    const { VideoDecoder: Original } = globalThis;
+    globalThis.VideoDecoder = class extends Original {
+      constructor({ output, error }) {
+        const ready = performance.now() + 400;
+        super({ error, output: (picture) => setTimeout(() => output(picture), Math.max(0, ready - performance.now())) });
+        this.ready = ready;
+        decoders.made += 1;
+        decoders.open += 1;
+        decoders.most = Math.max(decoders.most, decoders.open);
+      }
+
+      async flush() {
+        await super.flush();
+        await new Promise((resolve) => { setTimeout(resolve, Math.max(0, this.ready - performance.now()) + 5); });
+      }
+
+      close() { decoders.open -= 1; super.close(); }
+    };
+  };
+  const files = Array(12).fill('cfr-30.mp4');
+  const blocks = (ids) => ids.map((mediaAssetId, index) => ({
+    id: `video-${index}`, type: 'singleVideo', label: `Video ${index}`, mediaAssetId, segmentUnit: 'frames',
+  }));
+  // Everything on the page is wanted at once, the worst case for the decoders.
+  const page = await openReport(files, blocks, { before: slowStart, everything: true });
+  const result = await page.run(async () => {
+    const shells = [...document.querySelectorAll('[data-native-frame-player-block]')];
+    const ready = (shell) => !shell.querySelector('[data-frame-action="toggle"]').disabled;
+    await until(() => shells.every(ready), 'every video to show its first picture', 20000);
+    await sleep(300);
+    const shown = shells.map((shell) => pictureOf(shell.querySelector('[data-player-video]')));
+    return { shown, ...decoders };
+  });
+  await page.close();
+  assert.deepEqual(result.shown, files.map(() => 0));
+  assert.ok(result.most <= 2, `${result.most} decoders at once`);
+  assert.ok(result.made <= 2 * files.length, `${result.made} decoders for ${files.length} videos`);
+});
+
+test('direct: videos scrolled past are left alone until the reader comes back', { skip }, async () => {
+  const blocks = (ids) => ids.map((mediaAssetId, index) => ({
+    id: `video-${index}`, type: 'singleVideo', label: `Video ${index}`, mediaAssetId, segmentUnit: 'frames',
+  }));
+  const page = await openReport(Array(10).fill('cfr-30.mp4'), blocks);
+  const result = await page.run(async () => {
+    const videos = [...document.querySelectorAll('[data-player-video]')];
+    const unpacked = (video) => Boolean(video.src);
+    // Too quick for anything between to have its turn.
+    videos.at(5).scrollIntoView({ block: 'center', behavior: 'instant' });
+    await new Promise(requestAnimationFrame);
+    videos.at(-1).scrollIntoView({ block: 'center', behavior: 'instant' });
+    await until(() => unpacked(videos.at(-1)), 'the last video');
+    await sleep(300);
+    const passed = unpacked(videos.at(3));
+    videos.at(3).scrollIntoView({ block: 'center', behavior: 'instant' });
+    await until(() => unpacked(videos.at(3)), 'the video to load on return');
+    return passed;
+  });
+  await page.close();
+  assert.equal(result, false);
+});
+
 test('direct: the highest speed still loops, and pausing it names the picture', { skip }, async () => {
   const page = await openReport(['cfr-30.mp4'], single({ loop: { enabled: true } }));
   const result = await page.run(async () => {

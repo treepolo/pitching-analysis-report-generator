@@ -107,10 +107,12 @@ function reportFramesLikeWebKit() {
   };
 }
 
-async function openReport(files, blocksFor, { before, ...options } = {}) {
+async function openReport(files, blocksFor, { before, everything = false, ...options } = {}) {
   const { project } = await createProject(root, files, blocksFor);
   const file = await exportProject(root, project);
   const setup = [before, decoding === 'browser' && (() => { delete globalThis.VideoDecoder; })].filter(Boolean);
+  // Without an observer, all videos are unpacked right away instead of when they come near.
+  if (everything) setup.push(() => { delete globalThis.IntersectionObserver; });
   const html = await fs.readFile(file, 'utf8');
   await fs.writeFile(file, html.replace('<head>', () => `<head><script>${setup.map((run) => `(${run})();`).join('')}</script>`));
   const page = await electron.openReport(file, options);

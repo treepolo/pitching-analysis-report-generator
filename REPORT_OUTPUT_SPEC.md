@@ -84,7 +84,7 @@ Result 必須分別回報 folder 與 ZIP 位置、主 HTML 檔名、檔案數、
 - 不依賴 internet、CDN、server-side API、database、Service Worker 或 runtime fetch 取得必要 report data。
 - 必要 CSS/JavaScript 原則上 inline 或以可靠 relative static asset 提供。
 - 資料夾與 ZIP 的 media 使用 relative paths；影片不以 Base64 內嵌。單一網頁檔把影片包在檔案內，是產生器的預設輸出。
-- 單一網頁檔的 MP4／MOV 由 `direct-video.js` 以裝置的解碼器（WebCodecs）直接播放原檔，不轉檔：拖曳時畫面跟著手指，1/64～64 倍用同一套時鐘，雙影片同一瞬間起跑。加速播放每秒最多顯示 60 張、平均抽幀；裝置解碼跟不上時維持正確速度，並在循環中記住已解出的畫面（解析度較低），之後幾輪逐漸補滿，暫停時恢復原畫質。沒有解碼器、格式不支援或解碼失敗時，自動改用瀏覽器內建播放。資料夾版無法讀取旁邊的影片檔，一律用瀏覽器內建播放。
+- 單一網頁檔的 MP4／MOV 由 `direct-video.js` 以裝置的解碼器（WebCodecs）直接播放原檔，不轉檔：拖曳時畫面跟著手指，1/64～64 倍用同一套時鐘，雙影片同一瞬間起跑。加速播放每秒最多顯示 60 張、平均抽幀；裝置解碼跟不上時維持正確速度，並在循環中記住已解出的畫面（解析度較低），之後幾輪逐漸補滿，暫停時恢復原畫質。同時最多兩個暫停中的播放器持有解碼器：忙碌中的不得互搶，只有使用者正在操作的影片可優先；快速滑過、輪到時已不在畫面附近的影片不拆包，回來時才載入。沒有解碼器、格式不支援或解碼失敗時，自動改用瀏覽器內建播放。資料夾版無法讀取旁邊的影片檔，一律用瀏覽器內建播放。
 - report text、image、single video、dual video、playback rate、loop、frame controls 在正式支援範圍內可驗證；影片區塊標題與每側來源標題各自只呈現一次。
 - portable video block 使用原生 `<video>` 與內嵌 runtime。速度控制提供 1/64×–64× 的連續滑桿、數字輸入與 1 倍重設；滑桿佔滿該列，靠近整數倍與 1/2～1/64 時自動對準，10 倍以上只取整數；輸入中的數字不得被播放器改寫（規則在 `src/playback-rate.js`，產生器與報告共用）；瀏覽器可接受要求速度時使用原生 playback rate，超出原生可接受範圍時才使用擴充影格時鐘，不依賴 exported frame-cache PNG。
 - dual sides 的 side-specific controls 維持獨立；block-level shared controls 只依既有 `sync`／`commonSegment` 相容映射共同控制兩側。

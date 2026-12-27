@@ -46,7 +46,7 @@ test('inlines images directly and stores each video payload once for lazy blob p
   assert.match(result.html, /URL\.createObjectURL\(blob\)/u);
   assert.match(result.html, /const decodeBase64Blob = async/u);
   assert.match(result.html, /if \(end < base64\.length\) await yieldToBrowser\(\)/u);
-  assert.match(result.html, /rootMargin: '400px 0px'/u);
+  assert.match(result.html, /const margin = 400;[\s\S]*rootMargin: margin \+ 'px 0px'/u);
   assert.doesNotMatch(result.html, /data:video\/mp4;base64,/u);
   assert.match(result.html, /url\("data:image\/jpeg;base64,aW1hZ2UtYnl0ZXM="\)/u);
   assert.doesNotMatch(result.html, /videos\//u);
