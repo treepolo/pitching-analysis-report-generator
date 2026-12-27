@@ -23,9 +23,10 @@
   document.fonts?.ready.then(fit);
   fit();
 
-  // The opening is CSS only. It waits on its first picture (hold) until the page
-  // has loaded and frames come steadily, or a big report would skip parts of it.
-  // It plays to its end; until then taps, keys and scrolling do nothing.
+  // The opening is CSS only. Before it (hold) the logo fills up for a set time, and
+  // does not get full until the page has loaded and frames come steadily, or a big
+  // report would skip parts of the opening. The progress is a clock, not a measurement.
+  // All of it plays to its end; until then taps, keys and scrolling do nothing.
   const opening = () => root.classList.contains('open');
   const start = () => {
     root.classList.remove('hold');
@@ -56,11 +57,38 @@
       event.stopImmediatePropagation();
     }, { capture: true, passive: false });
   }
-  if (opening()) {
+  function load() {
+    const total = Number(root.dataset.loading);
+    const pace = [[0, 0], [0.12, 0.2], [0.3, 0.31], [0.5, 0.64], [0.68, 0.71], [0.88, 0.93], [1, 1]];
+    const paceAt = (part) => {
+      const next = Math.max(1, pace.findIndex(([at]) => at >= part));
+      const [from, low] = pace[next - 1];
+      const [to, high] = pace[next];
+      return low + (high - low) * (part - from) / (to - from);
+    };
+    const number = document.querySelector('.load b');
+    let ready = false;
+    let time = 0;
+    let shown = 0;
+    let last = 0;
+    const frame = (now) => {
+      if (!opening()) return;
+      const passed = Math.min(50, last && now - last);
+      last = now;
+      time += passed;
+      const goal = Math.min(ready ? 1 : 0.93, paceAt(Math.min(1, time / total)));
+      shown = Math.min(goal, shown + Math.min(passed / 1000, Math.max(passed / 4000, (goal - shown) * passed / 160)));
+      root.style.setProperty('--load', shown);
+      number.textContent = Math.floor(shown * 100);
+      if (shown < 1) requestAnimationFrame(frame);
+      else start();
+    };
+    requestAnimationFrame(frame);
     Promise.race([Promise.all([loaded(), document.fonts?.ready]), wait(4000)])
       .then(steadyFrames)
-      .then(() => { if (opening() && root.classList.contains('hold')) start(); });
+      .then(() => { ready = true; });
   }
+  if (opening()) load();
 
   const cover = document.querySelector('.cover');
   const here = document.querySelector('#here');

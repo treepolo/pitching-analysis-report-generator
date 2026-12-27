@@ -495,7 +495,13 @@ test('report: the opening plays from its first picture to its end, whatever the 
     let followed = 0;
     link.addEventListener('click', (event) => { event.preventDefault(); followed += 1; });
     const { currentTime } = document.querySelector('.slab').getAnimations()[0];
-    await until(() => !root.classList.contains('hold'), 'the opening to start');
+    const progress = [];
+    const loadingFrom = performance.now();
+    await until(() => {
+      progress.push(Number(document.querySelector('.load b').textContent));
+      return !root.classList.contains('hold');
+    }, 'the opening to start');
+    const loading = performance.now() - loadingFrom;
     const started = performance.now();
     await sleep(500);
     link.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
@@ -507,12 +513,15 @@ test('report: the opening plays from its first picture to its end, whatever the 
     await until(() => !opening(), 'the opening to end');
     const lasted = performance.now() - started;
     link.click();
-    return { currentTime, during, lasted, after: followed, buttons: document.querySelector('#again') };
+    return { currentTime, progress, loading, during, lasted, after: followed, buttons: document.querySelector('#again') };
   });
   await page.close();
   assert.equal(result.currentTime, 0);
   assert.deepEqual(result.during, [true, 0, true]);
-  assert.ok(result.lasted > 4800, `played in full: ${result.lasted}`);
+  assert.ok(result.loading > 2000, `the logo took its time to fill: ${result.loading}`);
+  assert.deepEqual(result.progress, result.progress.toSorted((left, right) => left - right));
+  assert.equal(result.progress.at(-1), 100);
+  assert.ok(result.lasted > 3800, `played in full: ${result.lasted}`);
   assert.equal(result.after, 1);
   assert.equal(result.buttons, null);
 });

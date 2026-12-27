@@ -22,11 +22,13 @@ h1{font-size:calc(var(--h1)*var(--fit,1));line-height:1.08;letter-spacing:-.01em
 .mid section{padding-top:clamp(36px,6vh,68px);padding-bottom:clamp(36px,6vh,68px)}.mid h2{--cap:64px}.mid footer{padding-top:56px}.mid footer>p:first-child{font-size:clamp(24px,2.6vw,38px)}.mid footer nav{margin-top:36px}
 .mid h1.long{--h1:clamp(32px,3.4vw,50px)}
 /* opening: slow fades and one line filling up, nothing flashes */
-#ident{display:none}@keyframes show{from{opacity:0}}@keyframes rise{from{opacity:0;transform:translateY(18px)}}@keyframes fill{from{transform:scaleX(0)}}@keyframes dawn{from{opacity:0}}@keyframes brand{0%,100%{opacity:0}35%,70%{opacity:1}}
+#ident{display:none}@keyframes rise{from{opacity:0;transform:translateY(18px)}}@keyframes fill{from{transform:scaleX(0)}}@keyframes dawn{from{opacity:0}}
 .open .strip .on::after{animation:fill .5s cubic-bezier(.4,0,.2,1) calc(var(--t) + var(--i)*.28s) both}
-.open.mid{--t:.15s}.open.mid .count{animation:show .9s ease .35s both}.open.mid .who{animation:rise .8s ease .5s both}.open.mid .next{animation:show .8s ease 1.1s both}.open.mid .when{animation:show .8s ease .8s both}
-.open.monthly{--t:2.1s}.open.monthly #ident{display:grid;place-items:center;position:fixed;inset:0;z-index:30;pointer-events:none;opacity:0;animation:brand 1.5s ease both}#ident .mark{height:clamp(42px,6.3vw,84px)}
-.open.monthly .pic{animation:dawn 2.1s ease 1s both}.open.monthly .who{animation:rise 1s ease 1.5s both}.open.monthly .nth{animation:show .8s ease 1.9s both}.open.monthly .list,.open.monthly .bar,.open.monthly .next{animation:show .8s ease 2.4s both}
+.open.mid{--t:.7s}.open.mid .count{animation:show .9s ease 1.1s both}.open.mid .who{animation:rise .8s ease 1.05s both}.open.mid .next{animation:show .8s ease 1.65s both}.open.mid .when,.open.mid .bar,.open.mid main,.open.mid footer{animation:show .8s ease 1.35s both}
+.mid .brand{--lime:var(--ink)}.open.mid:not(.hold) .lit{animation:none}.mid .load{color:var(--soft)}.mid .load b,.mid .load small{color:var(--ink)}
+.open.monthly{--t:1.5s}.open #ident{display:grid;place-items:center;position:fixed;inset:0;z-index:30;pointer-events:none;animation:gone .55s ease .55s both}
+#ident .brand{position:relative;height:clamp(42px,6.3vw,84px);aspect-ratio:3104/720}#ident .mark{display:block;width:100%;height:100%}#ident .dim{height:100%}#ident .dim .mark{opacity:.13;filter:grayscale(1)}#ident .lit{position:absolute;left:-12px;right:-12px;top:-12px;bottom:-12px}#ident .lit .mark{padding:12px}
+.open.monthly .pic{animation:dawn 2.1s ease .4s both}.open.monthly .who{animation:rise 1s ease .9s both}.open.monthly .nth{animation:show .8s ease 1.3s both}.open.monthly .list,.open.monthly .bar,.open.monthly .next{animation:show .8s ease 1.8s both}
 /* sections: the title stays while its text goes by */
 section{border-top:1px solid var(--line);padding:clamp(44px,8.6vh,104px) var(--gut)}section>*+*{margin-top:clamp(36px,6vh,64px)}.row{display:grid;grid-template-columns:var(--side) minmax(0,1fr);gap:var(--gap);align-items:start}.col{grid-column:2}.col>*+*{margin-top:1.15em}
 h2{font-size:calc(clamp(38px,calc(var(--side)/var(--c)*.97),var(--cap,92px))*var(--fit,1));line-height:1.12;letter-spacing:-.01em;margin-left:-.04em;position:sticky;top:calc(var(--bar) + 28px)}h2 span{display:block;white-space:nowrap}h2.long span{white-space:normal;overflow-wrap:anywhere}

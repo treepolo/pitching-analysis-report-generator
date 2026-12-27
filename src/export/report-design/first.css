@@ -19,7 +19,7 @@ h1 span{display:inline-block;overflow:hidden;vertical-align:top}h1 b{display:blo
    The photograph's darkening for the title waits until then, or the gap would open onto black */
 #lid{display:none}
 .open #lid{display:block;position:fixed;left:0;right:0;top:0;bottom:0;z-index:30;overflow:hidden;pointer-events:none}
-.slab{position:absolute;left:0;right:0;top:0;bottom:0;background:#080908}
+.slab,.plate{position:absolute;left:0;right:0;top:0;bottom:0}.plate{background:#080908}
 .graze{position:absolute;left:0;right:0;bottom:0;height:34vh;background:radial-gradient(46% 16% at 50% 100%,rgba(255,255,248,0.6200) 0%,rgba(255,255,248,0.4945) 8%,rgba(255,255,248,0.3859) 17%,rgba(255,255,248,0.2935) 25%,rgba(255,255,248,0.2161) 33%,rgba(255,255,248,0.1527) 42%,rgba(255,255,248,0.1023) 50%,rgba(255,255,248,0.0637) 58%,rgba(255,255,248,0.0356) 67%,rgba(255,255,248,0.0169) 75%,rgba(255,255,248,0.0059) 83%,rgba(255,255,248,0.0010) 92%,rgba(255,255,248,0.0000) 100%),radial-gradient(78% 100% at 50% 100%,rgba(226,238,214,0.2000) 0%,rgba(226,238,214,0.1541) 8%,rgba(226,238,214,0.1157) 17%,rgba(226,238,214,0.0844) 25%,rgba(226,238,214,0.0593) 33%,rgba(226,238,214,0.0397) 42%,rgba(226,238,214,0.0250) 50%,rgba(226,238,214,0.0145) 58%,rgba(226,238,214,0.0074) 67%,rgba(226,238,214,0.0031) 75%,rgba(226,238,214,0.0009) 83%,rgba(226,238,214,0.0001) 92%,rgba(226,238,214,0.0000) 100%)}
 .bloom{position:absolute;left:0;right:0;top:100%;height:15vh;margin-top:-7.5vh;background:radial-gradient(44% 50% at 50% 50%,rgba(255,255,248,1.0000) 0%,rgba(255,255,248,0.8258) 8%,rgba(255,255,248,0.6696) 17%,rgba(255,255,248,0.5310) 25%,rgba(255,255,248,0.4098) 33%,rgba(255,255,248,0.3055) 42%,rgba(255,255,248,0.2176) 50%,rgba(255,255,248,0.1457) 58%,rgba(255,255,248,0.0892) 67%,rgba(255,255,248,0.0474) 75%,rgba(255,255,248,0.0194) 83%,rgba(255,255,248,0.0042) 92%,rgba(255,255,248,0.0000) 100%)}
 .source,.glow{position:absolute;left:0;right:0;top:0;bottom:0;background:#080908}
@@ -27,22 +27,20 @@ h1 span{display:inline-block;overflow:hidden;vertical-align:top}h1 b{display:blo
 .grain{position:absolute;left:0;right:0;top:0;bottom:0;background:url(lid-grain.png) 0 0/80px}
 .brand{position:absolute;left:50%;top:50%;width:min(82vw,120vh,1080px);transform:translate(-50%,-50%)}
 .brand .mark{width:100%;height:auto}.brand .dim{opacity:.13;filter:grayscale(1)}/* 12px wider than the logo all round: a layer edge touching a letter shows as a bright line */
-.brand .lit{position:absolute;left:-12px;right:-12px;top:-12px;bottom:-12px;overflow:hidden}.brand .lit .mark{padding:12px}
-/* the soft edge is a still mask on a moving box; the logo inside moves back, so it stands still */
-.open .sweep{width:300%;-webkit-mask:linear-gradient(100deg,#000 42%,rgba(0,0,0,0) 58%);mask:linear-gradient(100deg,#000 42%,rgba(0,0,0,0) 58%);animation:sweep 1.35s cubic-bezier(.45,0,.3,1) .15s both}.open .sweep .mark{width:33.3333%;animation:steady 1.35s cubic-bezier(.45,0,.3,1) .15s both}
-@keyframes sweep{from{transform:translateX(-66.6667%)}}@keyframes steady{from{transform:translateX(200%)}}
-@keyframes show{from{opacity:0}}@keyframes gone{to{opacity:0}}
+.brand .lit{position:absolute;left:-12px;right:-12px;top:-12px;bottom:-12px}.brand .lit .mark{padding:12px}
 @keyframes push{from{transform:scale(1.34)}}@keyframes up{from{transform:translateY(105%)}}
-@keyframes lift{0%{transform:none;animation-timing-function:cubic-bezier(.2,.8,.2,1)}12%,30%{transform:translateY(-5px);animation-timing-function:cubic-bezier(.74,0,.18,1)}100%{transform:translateY(-102%)}}
-.open .slab{animation:lift 2.1s 1.6s both}
-.open .graze{animation:show .7s ease-out 1.6s both,gone .7s ease-in 2.6s forwards}
-.open .glow{animation:show .7s ease-out 1.6s both}
-.open .bloom{animation:show .7s ease-out 1.6s both,gone .5s ease-in 2.55s forwards}
-.open .source{animation:gone .75s ease-in-out 2.35s both}
-.open .shade{animation:show 1.1s ease 2.8s both}
-.open .pic{animation:push 2.7s cubic-bezier(.16,.7,.2,1) 2.2s both}
-.open h1 b{animation:up 1s cubic-bezier(.16,.8,.2,1) 3.05s both}.open h1 span+span b{animation-delay:3.2s}
-.open .who,.open .bar,.open .next{animation:show .8s ease 3.8s both}
+/* only the lid's own surface gives way for the gap; the logo rests until the lid is lifted, in one move */
+@keyframes crack{to{transform:translateY(-5px)}}@keyframes away{to{transform:translateY(-102%)}}
+.open .plate{animation:crack .3s cubic-bezier(.2,.8,.2,1) .6s both}
+.open .slab{animation:away 1.5s cubic-bezier(.74,0,.18,1) 1.2s both}
+.open .graze{animation:show .7s ease-out .6s both,gone .7s ease-in 1.6s forwards}
+.open .glow{animation:show .7s ease-out .6s both}
+.open .bloom{animation:show .7s ease-out .6s both,gone .5s ease-in 1.55s forwards}
+.open .source{animation:gone .75s ease-in-out 1.35s both}
+.open .shade{animation:show 1.1s ease 1.8s both}
+.open .pic{animation:push 2.7s cubic-bezier(.16,.7,.2,1) 1.2s both}
+.open h1 b{animation:up 1s cubic-bezier(.16,.8,.2,1) 2.05s both}.open h1 span+span b{animation-delay:2.2s}
+.open .who,.open .bar,.open .next{animation:show .8s ease 2.8s both}
 /* chapters */
 section{padding:clamp(80px,17vh,190px) var(--gut)}
 section>*+*{margin-top:clamp(48px,9vh,96px)}

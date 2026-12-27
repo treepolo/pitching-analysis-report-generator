@@ -123,10 +123,16 @@ function renderSection({ id, title, blocks }, byId) {
   return `<section id="${id}"${numbered && !media ? ' class="go"' : ''}>${body}</section>`;
 }
 
-function renderLid() {
+const LOADING = '<div class="load" aria-hidden="true">載入中<b>0</b><small>%</small></div>';
+
+function renderBrand() {
   const logo = design.logo();
-  return '<div id="lid" aria-hidden="true"><div class="source"><div class="glow"></div></div><div class="slab"><div class="graze"></div><div class="bloom"></div><div class="grain"></div>'
-    + `<div class="brand"><div class="dim">${logo}</div><div class="lit"><div class="sweep">${logo}</div></div></div></div></div>`;
+  return `<div class="brand"><div class="dim">${logo}</div><div class="lit">${logo}</div>${LOADING}</div>`;
+}
+
+function renderLid() {
+  return '<div id="lid" aria-hidden="true"><div class="source"><div class="glow"></div></div><div class="slab"><div class="plate"><div class="graze"></div><div class="bloom"></div><div class="grain"></div></div>'
+    + `${renderBrand()}</div></div>`;
 }
 
 function headingCharacters(body) {
@@ -161,7 +167,7 @@ function renderReportHtml(reportDocument, { assetManifest = [], opening = true }
 ${counted ? renderCycleCover(report, report.kind === 'monthly' ? navigation : '', next) : `${renderFirstCover(report, next)}\n${navigation}`}
 <main>${rendered.map((section) => section.html).join('\n')}</main>
 <footer><p>${CLOSING}</p><nav>${LINKS.map(([name, url]) => `<a href="${url}" target="_blank" rel="noopener noreferrer">${name}</a>`).join('')}</nav><div class="end"><span class="logo">${logo}</span></div></footer>
-${report.kind === 'monthly' ? `<div id="ident" aria-hidden="true"><span class="logo">${logo}</span></div>` : ''}${hasPlayer ? helpMarkup() : ''}`;
+${counted ? `<div id="ident" aria-hidden="true">${renderBrand()}</div>` : ''}${hasPlayer ? helpMarkup() : ''}`;
   const scripts = [
     `<script>\n${design.pageScript()}</script>`,
     // Before the player, so an open tutorial gets the keys first.
@@ -173,7 +179,7 @@ ${report.kind === 'monthly' ? `<div id="ident" aria-hidden="true"><span class="l
   const title = `${report.playerName} ${counted ? `${KIND_LABELS[report.kind]} 第 ${report.number} 次` : '投球分析報告'} by 小樹Polo`;
 
   return `<!doctype html>
-<html lang="zh-Hant" class="top ${report.kind}" data-opening="${design.openingTime(report.kind)}">
+<html lang="zh-Hant" class="top ${report.kind}" data-loading="${design.loadingTime(report.kind)}" data-opening="${design.openingTime(report.kind)}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="${LOCKED_VIEWPORT}">
