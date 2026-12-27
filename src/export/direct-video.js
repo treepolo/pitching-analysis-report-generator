@@ -15,8 +15,10 @@
  */
 function directVideoFactory() {
   const EDGE_SECONDS = 0.0002;
-  // Only Chromium tells how much memory there is, and phones need most of theirs.
-  const PREVIEW_BYTES = navigator.deviceMemory >= 8 && !/Android|Mobile/u.test(navigator.userAgent) ? 300e6 : 110e6;
+  // Only Chromium tells how much memory there is; small phones need theirs.
+  const PREVIEW_BYTES = navigator.deviceMemory <= 4 ? 60e6 : 110e6;
+  const SMALL_SIDE = 320; // of a picture that is off the screen
+  const IDLE_AFTER = 10000;
   const LONGEST_SIDE = 2560;
   const SMALLEST_PREVIEW = 150e3; // in pixels; anything less is too blurred
   const AWAKE_LIMIT = 2;
@@ -163,6 +165,10 @@ function directVideoFactory() {
         codedHeight: index.getUint16(entry + 34),
       },
       turns: a === 1 ? 0 : b === 1 ? 1 : a === -1 ? 2 : 3,
+      // As shown: with the pixel shape, and turned upright.
+      size: (b === 0 ? [76, 80] : [80, 76]).map((at) => Math.round(u32(
+        trackHeader.start + at + (index.getUint8(trackHeader.start) === 1 ? 12 : 0),
+      ) / 65536)),
       samples,
       groups,
       frames,
@@ -212,9 +218,11 @@ function directVideoFactory() {
       property('ended', () => this.ended);
       property('seeking', () => this.seeking);
       property('playbackRate', () => this.rate, (value) => this.setRate(Number(value)));
-      // The element itself only has to know its size; the pictures come from here.
-      const nativeState = nativeProperty('readyState');
-      property('readyState', () => (nativeState.get.call(video) >= 1 ? 4 : 0));
+      // The element has no source of its own, which would load the file again.
+      property('readyState', () => 4);
+      property('duration', () => this.table.end);
+      property('videoWidth', () => this.table.size[0]);
+      property('videoHeight', () => this.table.size[1]);
       method('play', () => this.play());
       method('pause', () => this.pause());
       if (typeof video.requestVideoFrameCallback !== 'function') return;
@@ -247,7 +255,7 @@ function directVideoFactory() {
       try {
         const table = await readFrameTable(blob);
         const { supported } = await VideoDecoder.isConfigSupported(table.config);
-        if (!supported) return;
+        if (!supported || !(table.size[0] > 0 && table.size[1] > 0)) return;
         this.start(blob, table);
       } catch {
         // The browser's own player shows this file, or reports what is wrong.
@@ -268,6 +276,7 @@ function directVideoFactory() {
         target: 0, // the frame to show while paused
         drawn: -1,
         sharp: false,
+        near: true, // on or close to the screen
         movedAt: -Infinity,
         soughtAt: -Infinity,
         speed: 0, // of the finger, in frames per millisecond
@@ -293,6 +302,39 @@ function directVideoFactory() {
       for (const entry of this.callbacks.values()) this.cancelNative?.(entry);
       this.active = true;
       this.video.directVideo = true;
+      this.video.style.aspectRatio = table.size.join('/');
+      if (typeof IntersectionObserver === 'function') {
+        this.observer = new IntersectionObserver((entries) => {
+          this.near = entries[entries.length - 1].isIntersecting;
+          if (this.near) this.run();
+          else this.restLater();
+        }, { rootMargin: '100% 0px' });
+        // Both sides of a comparison belong together.
+        this.observer.observe(this.video.closest('[data-native-frame-player-block]') || this.video);
+      }
+      this.emit('loadedmetadata', 'loadeddata', 'canplay');
+    }
+
+    isIdle() { return this.active && this.paused && !this.pumping && this.job() === null; }
+
+    // Gives the memory back once the reader has moved on or stopped for a while.
+    restLater() {
+      clearTimeout(this.resting);
+      this.resting = setTimeout(() => {
+        if (!this.isIdle()) return;
+        this.sleep();
+        const { canvas } = this;
+        const shrink = canvas ? SMALL_SIDE / Math.max(canvas.width, canvas.height) : 1;
+        if (this.near || shrink >= 1) return;
+        const small = document.createElement('canvas');
+        small.width = Math.round(canvas.width * shrink);
+        small.height = Math.round(canvas.height * shrink);
+        small.getContext('2d', { alpha: false }).drawImage(canvas, 0, 0, small.width, small.height);
+        canvas.width = small.width;
+        canvas.height = small.height;
+        this.context.drawImage(small, 0, 0);
+        this.sharp = false;
+      }, this.near ? IDLE_AFTER : 500);
     }
 
     // As large as the memory allows for that many.
@@ -402,12 +444,15 @@ function directVideoFactory() {
         this.canvas.setAttribute('data-direct-picture', '');
         this.canvas.setAttribute('aria-hidden', 'true');
         this.context = this.canvas.getContext('2d', { alpha: false });
-        const shrink = Math.min(1, LONGEST_SIDE / Math.max(video.videoWidth, video.videoHeight));
-        this.canvas.width = Math.round(video.videoWidth * shrink);
-        this.canvas.height = Math.round(video.videoHeight * shrink);
         video.after(this.canvas);
       }
       const { canvas, context } = this;
+      const shrink = Math.min(1, LONGEST_SIDE / Math.max(...table.size));
+      const [fullWidth, fullHeight] = table.size.map((side) => Math.round(side * shrink));
+      if (canvas.width !== fullWidth || canvas.height !== fullHeight) {
+        canvas.width = fullWidth;
+        canvas.height = fullHeight;
+      }
       const [width, height] = table.turns % 2 ? [canvas.height, canvas.width] : [canvas.width, canvas.height];
       context.setTransform(1, 0, 0, 1, canvas.width / 2, canvas.height / 2);
       context.rotate(table.turns * Math.PI / 2);
@@ -590,17 +635,22 @@ function directVideoFactory() {
       this.sleep();
       this.failures += 1;
       if (this.failures < 3) { this.run(); return; }
-      const { video, position, paused } = this;
+      const { blob, video, position, paused } = this;
       const time = this.clock ? this.time() : position;
       const { rate, settle } = this;
       cancelAnimationFrame(this.ticking);
       this.active = false;
       video.directVideo = false;
+      this.observer?.disconnect();
       this.canvas?.remove();
-      for (const id of this.callbacks.keys()) this.requestNative?.(id);
-      video.playbackRate = Math.min(16, Math.max(0.0625, rate));
-      video.currentTime = time;
-      if (!paused) video.play().then(settle?.resolve, settle?.reject);
+      video.style.aspectRatio = '';
+      video.addEventListener('loadedmetadata', () => {
+        for (const id of this.callbacks.keys()) this.requestNative?.(id);
+        video.playbackRate = Math.min(16, Math.max(0.0625, rate));
+        video.currentTime = time;
+        if (!paused) video.play().then(settle?.resolve, settle?.reject);
+      }, { once: true });
+      video.src = URL.createObjectURL(blob);
     }
 
     receive(picture) {
@@ -746,6 +796,8 @@ function directVideoFactory() {
         if (following >= frames.length) return { wait: true };
         return { frame: this.catchUp(following) };
       }
+      // Off the screen, a picture need not be sharp.
+      if (!this.near && !this.seeking) return null;
       const { group } = frames[this.target].sample;
       const arrived = this.drawn === this.target && this.sharp;
       if (!this.dragging()) return arrived ? null : { frame: this.target };
@@ -804,6 +856,7 @@ function directVideoFactory() {
       this.pumping = true;
       void this.pump().catch(() => { if (this.active) this.failAfterPump = true; }).finally(() => {
         this.pumping = false;
+        if (this.active) this.restLater();
         if (this.failAfterPump) { this.failAfterPump = false; this.fail(); }
       });
     }

@@ -22,6 +22,10 @@ const INLINE_VIDEO_SOURCE_ATTRIBUTE = 'data-tree-polo-inline-video-src';
 const INLINE_VIDEO_PAYLOAD_ATTRIBUTE = 'data-tree-polo-inline-video-payload';
 const INLINE_VIDEO_MEDIA_TYPE_ATTRIBUTE = 'data-tree-polo-inline-video-media-type';
 
+// Characters of base64 per script tag, a multiple of four. The browser keeps a
+// second copy of a long text while and after reading it, but not of short ones.
+const PAYLOAD_PIECE = 64 * 1024;
+
 function escapeRegex(value) {
   return String(value).replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 }
@@ -65,43 +69,52 @@ function renderInlineVideoRuntime() {
   const mediaTypeAttribute = '${INLINE_VIDEO_MEDIA_TYPE_ATTRIBUTE}';
   const payloads = new Map();
   const materialized = new Map();
+  const objectUrls = [];
   const pending = new WeakSet();
   const margin = 400;
   let decodeQueue = Promise.resolve();
 
   document.querySelectorAll('script[' + payloadAttribute + ']').forEach((node) => {
     const key = node.getAttribute(payloadAttribute);
-    if (key) payloads.set(key, node);
+    if (!payloads.has(key)) payloads.set(key, []);
+    payloads.get(key).push(node);
   });
 
   const yieldToBrowser = () => new Promise((resolve) => setTimeout(resolve, 0));
-  const decodeBase64Blob = async (base64, mediaType) => {
-    const chunkCharacters = 2 * 1024 * 1024;
-    const parts = [];
-    for (let offset = 0; offset < base64.length; offset += chunkCharacters) {
-      const end = Math.min(base64.length, offset + chunkCharacters);
-      const binary = atob(base64.slice(offset, end));
-      const bytes = new Uint8Array(binary.length);
-      for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
-      parts.push(bytes);
-      if (end < base64.length) await yieldToBrowser();
-    }
-    return new Blob(parts, { type: mediaType || 'video/mp4' });
+  const decodeBase64 = (base64) => {
+    if (Uint8Array.fromBase64) return Uint8Array.fromBase64(base64);
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+    return bytes;
   };
 
+  // Each piece of text goes as soon as its bytes are in the browser's file
+  // store, so that a video is never in memory twice.
   const materialize = async (key) => {
     if (materialized.has(key)) return materialized.get(key);
-    const payload = payloads.get(key);
-    if (!payload) throw new Error('Embedded video payload is missing');
-    const base64 = (payload.textContent || '').trim();
-    const mediaType = payload.getAttribute(mediaTypeAttribute) || 'video/mp4';
-    const blob = await decodeBase64Blob(base64, mediaType);
-    const video = { blob, objectUrl: URL.createObjectURL(blob) };
-    materialized.set(key, video);
-    payload.textContent = '';
-    payload.remove();
+    const nodes = payloads.get(key);
+    if (!nodes) throw new Error('Embedded video payload is missing');
+    const type = nodes[0].getAttribute(mediaTypeAttribute) || 'video/mp4';
+    const stored = [];
+    while (nodes.length > 0) {
+      const pieces = nodes.splice(0, 32);
+      stored.push(new Blob(pieces.map((node) => decodeBase64(node.textContent.trim()))));
+      pieces.forEach((node) => node.remove());
+      await yieldToBrowser();
+    }
+    const blob = new Blob(stored, { type });
+    materialized.set(key, blob);
     payloads.delete(key);
-    return video;
+    return blob;
+  };
+
+  // The videos not looked at yet follow while nothing else is waiting.
+  const materializeRest = () => {
+    decodeQueue = decodeQueue
+      .then(() => { const [key] = payloads.keys(); return key && materialize(key); })
+      .catch(() => {})
+      .then(() => { if (payloads.size > 0) setTimeout(materializeRest, 50); });
   };
 
   const failVideo = (video) => {
@@ -127,14 +140,19 @@ function renderInlineVideoRuntime() {
           observer.observe(video);
           return;
         }
-        const { blob, objectUrl } = await materialize(key);
+        const blob = await materialize(key);
         await video.attachDirectVideo?.(blob);
         if (!video.isConnected) return;
-        video.src = objectUrl;
+        // Decoded directly, a video needs no source; the browser would load it once more.
+        if (!video.directVideo) {
+          const objectUrl = URL.createObjectURL(blob);
+          objectUrls.push(objectUrl);
+          video.src = objectUrl;
+        }
         video.dataset.treePoloInlineVideoReady = 'true';
         video.removeAttribute(sourceAttribute);
         pending.delete(video);
-        video.load();
+        if (!video.directVideo) video.load();
       })
       .catch(() => failVideo(video));
   };
@@ -156,7 +174,10 @@ function renderInlineVideoRuntime() {
     side.addEventListener('focusin', () => activate(video));
   });
   // Unpacking a video is heavy work: leave the opening alone until it is over.
-  const watch = () => videos.forEach((video) => (observer ? observer.observe(video) : activate(video)));
+  const watch = () => {
+    videos.forEach((video) => (observer ? observer.observe(video) : activate(video)));
+    setTimeout(materializeRest, 1000);
+  };
   const page = document.documentElement;
   const opening = () => page.classList.contains('open');
   if (!opening()) watch();
@@ -170,8 +191,7 @@ function renderInlineVideoRuntime() {
   }
 
   window.addEventListener('pagehide', () => {
-    materialized.forEach(({ objectUrl }) => URL.revokeObjectURL(objectUrl));
-    materialized.clear();
+    objectUrls.forEach((objectUrl) => URL.revokeObjectURL(objectUrl));
   }, { once: true });
 })();
 </script>`;
@@ -202,9 +222,13 @@ function replaceDirectAssets(html, directLookup) {
 function appendInlineVideoPayloads(html, records) {
   const usedVideos = records.filter((record) => record.kind === 'video' && record.replacements > 0);
   if (usedVideos.length === 0) return html;
-  const payloads = usedVideos.map((record) => (
-    `<script type="application/octet-stream" ${INLINE_VIDEO_PAYLOAD_ATTRIBUTE}="${record.inlineKey}" ${INLINE_VIDEO_MEDIA_TYPE_ATTRIBUTE}="${record.mediaType}">${record.base64}</script>`
-  )).join('');
+  const payloads = usedVideos.map((record) => {
+    const pieces = [];
+    for (let at = 0; at < record.base64.length || at === 0; at += PAYLOAD_PIECE) {
+      pieces.push(`<script type="application/octet-stream" ${INLINE_VIDEO_PAYLOAD_ATTRIBUTE}="${record.inlineKey}" ${INLINE_VIDEO_MEDIA_TYPE_ATTRIBUTE}="${record.mediaType}">${record.base64.slice(at, at + PAYLOAD_PIECE)}</script>`);
+    }
+    return pieces.join('');
+  }).join('');
   return injectBeforeBodyEnd(html, `${payloads}${renderInlineVideoRuntime()}`);
 }
 

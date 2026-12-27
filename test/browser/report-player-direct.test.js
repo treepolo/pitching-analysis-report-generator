@@ -197,7 +197,7 @@ test('direct: videos scrolled past are left alone until the reader comes back', 
   const page = await openReport(Array(10).fill('cfr-30.mp4'), blocks);
   const result = await page.run(async () => {
     const videos = [...document.querySelectorAll('[data-player-video]')];
-    const unpacked = (video) => Boolean(video.src);
+    const unpacked = (video) => video.directVideo === true;
     // Too quick for anything between to have its turn.
     videos.at(5).scrollIntoView({ block: 'center', behavior: 'instant' });
     await new Promise(requestAnimationFrame);
@@ -211,6 +211,36 @@ test('direct: videos scrolled past are left alone until the reader comes back', 
   });
   await page.close();
   assert.equal(result, false);
+});
+
+test('direct: a video off the screen keeps only a small picture, and is sharp again on return', { skip }, async () => {
+  const blocks = (ids) => ids.map((mediaAssetId, index) => ({
+    id: `video-${index}`, type: 'singleVideo', label: `Video ${index}`, mediaAssetId, segmentUnit: 'frames',
+  }));
+  const page = await openReport(Array(8).fill('cfr-30.mp4'), blocks);
+  const result = await page.run(async () => {
+    await report.goTo(21);
+    const [video] = report.videos;
+    const canvas = () => video.parentElement.querySelector('[data-direct-picture]');
+    const box = () => { const { width, height } = video.getBoundingClientRect(); return [width, height]; };
+    const before = { size: canvas().width, box: box(), source: video.currentSrc };
+    scrollTo({ top: document.body.scrollHeight, behavior: 'instant' });
+    await until(() => canvas().width < before.size, 'the picture to shrink');
+    const away = { box: box(), label: report.label() };
+    await until(() => document.querySelectorAll('script[type="application/octet-stream"]').length === 0, 'every video to be unpacked');
+    report.shell.scrollIntoView({ block: 'center', behavior: 'instant' });
+    await until(() => canvas().width === before.size, 'the sharp picture');
+    await report.settled();
+    const back = report.state();
+    report.click('next');
+    await report.settled();
+    return { before, away, back, stepped: report.state() };
+  });
+  await page.close();
+  assert.equal(result.before.source, '', 'the browser must not load the file a second time');
+  assert.deepEqual(result.away, { box: result.before.box, label: 21 });
+  assert.deepEqual([result.back.label, ...result.back.pictures], [21, 21]);
+  assert.deepEqual([result.stepped.label, ...result.stepped.pictures], [22, 22]);
 });
 
 test('direct: the highest speed still loops, and pausing it names the picture', { skip }, async () => {

@@ -44,8 +44,6 @@ test('inlines images directly and stores each video payload once for lazy blob p
   assert.match(result.html, /data-tree-polo-inline-video-payload="video-1"/u);
   assert.match(result.html, /data-tree-polo-inline-video-runtime/u);
   assert.match(result.html, /URL\.createObjectURL\(blob\)/u);
-  assert.match(result.html, /const decodeBase64Blob = async/u);
-  assert.match(result.html, /if \(end < base64\.length\) await yieldToBrowser\(\)/u);
   assert.match(result.html, /const margin = 400;[\s\S]*rootMargin: margin \+ 'px 0px'/u);
   assert.doesNotMatch(result.html, /data:video\/mp4;base64,/u);
   assert.match(result.html, /url\("data:image\/jpeg;base64,aW1hZ2UtYnl0ZXM="\)/u);
@@ -53,6 +51,21 @@ test('inlines images directly and stores each video payload once for lazy blob p
   assert.doesNotMatch(result.html, /images\/background\.jpg/u);
   assert.equal(result.inlinedAssetCount, 2);
   assert.deepEqual(result.unusedAssets, []);
+});
+
+test('long videos are stored in short pieces that together are the original file', async () => {
+  const rootPath = path.join(testRoot, 'pieces');
+  await fs.mkdir(path.join(rootPath, 'videos'), { recursive: true });
+  const original = Buffer.from(Array.from({ length: 200001 }, (_, index) => (index * 7 + (index >> 8)) % 256));
+  await fs.writeFile(path.join(rootPath, 'videos', 'long.mp4'), original);
+  const { html } = await inlineReportAssets({
+    html: '<video src="videos/long.mp4"></video>',
+    rootPath,
+    stagedAssets: [{ id: 'video', kind: 'video', relativePath: 'videos/long.mp4', mediaType: 'video/mp4' }],
+  });
+  const pieces = [...html.matchAll(/data-tree-polo-inline-video-payload="video-1"[^>]*>([^<]*)</gu)].map((match) => match[1]);
+  assert.ok(pieces.length > 3 && pieces.every((piece) => piece.length <= 65536), `${pieces.length} pieces`);
+  assert.ok(Buffer.concat(pieces.map((piece) => Buffer.from(piece, 'base64'))).equals(original));
 });
 
 test('single-html jobs do not request ZIP creation', async () => {
@@ -152,7 +165,6 @@ test('exports a portable report folder whose only payload is one self-contained 
   assert.match(html, /data-tree-polo-inline-video-payload="video-1"/u);
   assert.match(html, /data-tree-polo-inline-video-src="video-1"/u);
   assert.match(html, /URL\.createObjectURL\(blob\)/u);
-  assert.match(html, /const decodeBase64Blob = async/u);
   assert.doesNotMatch(html, /data:video\/mp4;base64,/u);
   assert.match(html, /data:image\/jpeg;base64,/u);
   assert.doesNotMatch(html, /src="videos\//u);
