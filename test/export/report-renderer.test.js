@@ -54,7 +54,7 @@ test('renders escaped text, inline styles, and relative media paths into self-co
   assert.doesNotMatch(html, /<script\s+src=/iu);
   assert.doesNotMatch(html, /\bfetch\s*\(/iu);
   const inlineScripts = [...html.matchAll(/<script>\s*([\s\S]*?)\s*<\/script>/g)].map((match) => match[1]);
-  assert.equal(inlineScripts.length, 3);
+  assert.equal(inlineScripts.length, 4);
   inlineScripts.forEach((script) => assert.doesNotThrow(() => new vm.Script(script)));
 
   const references = extractHtmlAssetReferences(html);
@@ -201,7 +201,7 @@ test('renders independent video playback, loop, and comparison layout settings i
   assert.doesNotMatch(html, /images\/frame-cache|frame-cache-status/u);
   assert.doesNotMatch(html, /\b(?:fetch|XMLHttpRequest|WebSocket|EventSource)\b/iu);
   const inlineScripts = [...html.matchAll(/<script>\s*([\s\S]*?)\s*<\/script>/g)].map((match) => match[1]);
-  assert.equal(inlineScripts.length, 3);
+  assert.equal(inlineScripts.length, 4);
   inlineScripts.forEach((script) => assert.doesNotThrow(() => new vm.Script(script)));
 });
 

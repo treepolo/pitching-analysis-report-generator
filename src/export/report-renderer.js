@@ -5,6 +5,8 @@ const { toReportDocument } = require('../report-contract');
 const { KIND_LABELS, isCounted } = require('../report-details');
 const { annotationReaderScript, collectAnnotationPayload } = require('./annotation-report-runtime');
 const { navigationScript } = require('./annotation-navigation-runtime');
+const { renderDirectVideoScript } = require('./direct-video');
+const { INLINE_VIDEO_SOURCE_ATTRIBUTE } = require('./single-html-packager');
 const { renderNativeFramePlayerScript } = require('./native-frame-player');
 const { escapeHtml, renderMedia } = require('./report-blocks');
 const design = require('./report-design');
@@ -163,7 +165,7 @@ ${report.kind === 'monthly' ? `<div id="ident" aria-hidden="true"><span class="l
   const scripts = [
     `<script>\n${design.pageScript()}</script>`,
     // Before the player, so an open tutorial gets the keys first.
-    ...(hasPlayer ? [helpScript(), `<script>\n${renderNativeFramePlayerScript()}\n</script>`] : []),
+    ...(hasPlayer ? [helpScript(), `<script>\n${renderDirectVideoScript(`video[${INLINE_VIDEO_SOURCE_ATTRIBUTE}]`)}\n</script>`, `<script>\n${renderNativeFramePlayerScript()}\n</script>`] : []),
     ...(annotations.length > 0 ? [annotationReaderScript(annotations), navigationScript(annotations)] : []),
     ...(hasPlayer ? [iosRangeDragScript()] : []),
     mobileZoomLockScript(),

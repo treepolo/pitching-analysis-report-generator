@@ -64,7 +64,7 @@ function renderInlineVideoRuntime() {
   const payloadAttribute = '${INLINE_VIDEO_PAYLOAD_ATTRIBUTE}';
   const mediaTypeAttribute = '${INLINE_VIDEO_MEDIA_TYPE_ATTRIBUTE}';
   const payloads = new Map();
-  const objectUrls = new Map();
+  const materialized = new Map();
   const pending = new WeakSet();
   let decodeQueue = Promise.resolve();
 
@@ -89,18 +89,18 @@ function renderInlineVideoRuntime() {
   };
 
   const materialize = async (key) => {
-    if (objectUrls.has(key)) return objectUrls.get(key);
+    if (materialized.has(key)) return materialized.get(key);
     const payload = payloads.get(key);
     if (!payload) throw new Error('Embedded video payload is missing');
     const base64 = (payload.textContent || '').trim();
     const mediaType = payload.getAttribute(mediaTypeAttribute) || 'video/mp4';
     const blob = await decodeBase64Blob(base64, mediaType);
-    const objectUrl = URL.createObjectURL(blob);
-    objectUrls.set(key, objectUrl);
+    const video = { blob, objectUrl: URL.createObjectURL(blob) };
+    materialized.set(key, video);
     payload.textContent = '';
     payload.remove();
     payloads.delete(key);
-    return objectUrl;
+    return video;
   };
 
   const failVideo = (video) => {
@@ -115,7 +115,8 @@ function renderInlineVideoRuntime() {
     pending.add(video);
     decodeQueue = decodeQueue
       .then(() => materialize(key))
-      .then((objectUrl) => {
+      .then(async ({ blob, objectUrl }) => {
+        await video.attachDirectVideo?.(blob);
         if (!video.isConnected) return;
         video.src = objectUrl;
         video.dataset.treePoloInlineVideoReady = 'true';
@@ -157,8 +158,8 @@ function renderInlineVideoRuntime() {
   }
 
   window.addEventListener('pagehide', () => {
-    objectUrls.forEach((objectUrl) => URL.revokeObjectURL(objectUrl));
-    objectUrls.clear();
+    materialized.forEach(({ objectUrl }) => URL.revokeObjectURL(objectUrl));
+    materialized.clear();
   }, { once: true });
 })();
 </script>`;
@@ -265,6 +266,7 @@ async function inlineReportAssets({ html, stagedAssets, rootPath, signal } = {})
 }
 
 module.exports = {
+  INLINE_VIDEO_SOURCE_ATTRIBUTE,
   assetMimeType,
   encodeAssetPath,
   inlineReportAssets,

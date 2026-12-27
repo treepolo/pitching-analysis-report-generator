@@ -86,10 +86,10 @@ test('iOS WebKit pauses once, applies single-player slider rates live, then resu
   assert.match(gestureSource, /runtime\.rateGestureSettled = waitForMediaEvent\(video, 'ratechange', 300\)/u);
   assert.match(gestureSource, /applyRate\(rate, \{ resume: false \}\)/u);
   assert.match(gestureSource, /if \(shouldResume\) await play\(\{ fromRateTransition: true \}\)/u);
-  assert.match(runtime, /rateSlider\?\.addEventListener\('pointerdown', \(\) => \{ if \(isIOSWebKit\) beginRateGesture\(\); \}\)/u);
-  assert.match(runtime, /rateSlider\?\.addEventListener\('input',[\s\S]*if \(isIOSWebKit\) applyRateGesture\(rate\);\s*else applyRate\(rate\);/u);
-  assert.match(runtime, /rateSlider\?\.addEventListener\('pointerup', \(\) => \{ if \(isIOSWebKit\) void endRateGesture\(\); \}\)/u);
-  assert.match(runtime, /rateSlider\?\.addEventListener\('change', \(\) => \{ if \(isIOSWebKit\) void endRateGesture\(\); \}\)/u);
+  assert.match(runtime, /rateSlider\?\.addEventListener\('pointerdown', \(\) => \{ if \(needsAppleCare\(\)\) beginRateGesture\(\); \}\)/u);
+  assert.match(runtime, /rateSlider\?\.addEventListener\('input',[\s\S]*if \(needsAppleCare\(\)\) applyRateGesture\(rate\);\s*else applyRate\(rate\);/u);
+  assert.match(runtime, /rateSlider\?\.addEventListener\('pointerup', \(\) => \{ if \(needsAppleCare\(\)\) void endRateGesture\(\); \}\)/u);
+  assert.match(runtime, /rateSlider\?\.addEventListener\('change', \(\) => \{ if \(needsAppleCare\(\)\) void endRateGesture\(\); \}\)/u);
 });
 
 test('shared extended clock advances only when the target frame changes and both seeks are settled', () => {
@@ -116,9 +116,9 @@ test('iOS WebKit pauses both shared videos, applies slider rates live, then resu
   assert.match(gestureSource, /actions\.forEach\(\(action\) => action\.applyRate\(nextRate, \{ resume: false \}\)\)/u);
   assert.match(gestureSource, /if \(settled\) await Promise\.all\(settled\)/u);
   assert.match(gestureSource, /await Promise\.all\(actions\.map\(\(action\) => action\.play\(\)\)\)/u);
-  assert.match(runtime, /rateSlider\?\.addEventListener\('pointerdown', \(\) => \{ if \(isIOSWebKit\) beginSharedRateGesture\(\); \}\)/u);
-  assert.match(runtime, /if \(isIOSWebKit\) applySharedRateGesture\(rate\);\s*else setRate\(rate\);/u);
-  assert.match(runtime, /rateSlider\?\.addEventListener\('change', \(\) => \{ if \(isIOSWebKit\) void endSharedRateGesture\(\); \}\)/u);
+  assert.match(runtime, /rateSlider\?\.addEventListener\('pointerdown', \(\) => \{ if \(needsAppleCare\(\)\) beginSharedRateGesture\(\); \}\)/u);
+  assert.match(runtime, /if \(needsAppleCare\(\)\) applySharedRateGesture\(rate\);\s*else setRate\(rate\);/u);
+  assert.match(runtime, /rateSlider\?\.addEventListener\('change', \(\) => \{ if \(needsAppleCare\(\)\) void endSharedRateGesture\(\); \}\)/u);
 });
 
 test('canonical native player owns cross-block playback arbitration', () => {

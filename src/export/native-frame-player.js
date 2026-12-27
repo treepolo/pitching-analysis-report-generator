@@ -10,6 +10,7 @@ const { factorySource: frameClockSource } = require('../frame-clock');
  * seeked/requestVideoFrameCallback confirmation, and a requestAnimationFrame
  * clock only when Chromium rejects the requested playbackRate.  The portable
  * report supplies relative video URLs; it does not need Electron or IPC.
+ * In a single-file report, direct-video.js stands in for the media element.
  */
 function renderNativeFramePlayerScript() {
   return `
@@ -142,6 +143,8 @@ function renderNativeFramePlayerScript() {
       const sideStatus = side.querySelector('[data-frame-side-status]');
       const placeholder = side.querySelector('[data-frame-placeholder]');
       const sharedBlockForSide = side.closest('[data-native-frame-player-block]');
+      // WebKit's own player needs detours that direct decoding does not.
+      const needsAppleCare = () => isIOSWebKit && !video.directVideo;
       const isSharedSide = () => Boolean(sharedBlockForSide?.querySelector('[data-frame-shared-controls]'));
       const frameTimes = frameTimesFor(side);
       const segment = { in: numberValue(side.dataset.segmentIn, 0), out: numberValue(side.dataset.segmentOut, 0) };
@@ -655,7 +658,7 @@ function renderNativeFramePlayerScript() {
           updateRateControls();
           return;
         }
-        const shouldProtectTransition = isIOSWebKit
+        const shouldProtectTransition = needsAppleCare()
           && !runtime.manual
           && (runtime.playing || (!video.paused && runtime.lifecycle === 'playing'));
         if (!shouldProtectTransition) {
@@ -680,7 +683,7 @@ function renderNativeFramePlayerScript() {
         await play({ fromRateTransition: true });
       };
       const beginRateGesture = () => {
-        if (!isIOSWebKit || runtime.manual || runtime.rateGestureActive) return;
+        if (!needsAppleCare() || runtime.manual || runtime.rateGestureActive) return;
         runtime.rateCommitSerial += 1;
         runtime.ratePreview = null;
         runtime.rateGestureActive = true;
@@ -690,7 +693,7 @@ function renderNativeFramePlayerScript() {
         updateControls();
       };
       const applyRateGesture = (requested) => {
-        if (!isIOSWebKit || runtime.manual) {
+        if (!needsAppleCare() || runtime.manual) {
           applyRate(requested);
           return;
         }
@@ -703,7 +706,7 @@ function renderNativeFramePlayerScript() {
         updateControls();
       };
       const endRateGesture = async () => {
-        if (!isIOSWebKit || !runtime.rateGestureActive) return;
+        if (!needsAppleCare() || !runtime.rateGestureActive) return;
         const shouldResume = runtime.rateGestureResume;
         const settled = runtime.rateGestureSettled;
         const serial = ++runtime.rateCommitSerial;
@@ -786,7 +789,7 @@ function renderNativeFramePlayerScript() {
       toggle?.addEventListener('click', () => { if (!toggle.disabled) togglePlayback(); });
       resetRate?.addEventListener('click', () => {
         if (resetRate.disabled) return;
-        if (isIOSWebKit) void commitRate(RATE_DEFAULT);
+        if (needsAppleCare()) void commitRate(RATE_DEFAULT);
         else applyRate(RATE_DEFAULT);
         setStatus('播放速度已重置為 1.00 倍。', 'loaded');
       });
@@ -796,22 +799,22 @@ function renderNativeFramePlayerScript() {
       timeline?.addEventListener('pointercancel', onTimeline);
       timeline?.addEventListener('input', onTimeline);
       timeline?.addEventListener('change', onTimeline);
-      rateSlider?.addEventListener('pointerdown', () => { if (isIOSWebKit) beginRateGesture(); });
-      rateSlider?.addEventListener('pointerup', () => { if (isIOSWebKit) void endRateGesture(); });
-      rateSlider?.addEventListener('pointercancel', () => { if (isIOSWebKit) void endRateGesture(); });
+      rateSlider?.addEventListener('pointerdown', () => { if (needsAppleCare()) beginRateGesture(); });
+      rateSlider?.addEventListener('pointerup', () => { if (needsAppleCare()) void endRateGesture(); });
+      rateSlider?.addEventListener('pointercancel', () => { if (needsAppleCare()) void endRateGesture(); });
       rateSlider?.addEventListener('input', (event) => {
         const rate = sliderToRate(event.target.value);
-        if (isIOSWebKit) applyRateGesture(rate);
+        if (needsAppleCare()) applyRateGesture(rate);
         else applyRate(rate);
       });
-      rateSlider?.addEventListener('change', () => { if (isIOSWebKit) void endRateGesture(); });
+      rateSlider?.addEventListener('change', () => { if (needsAppleCare()) void endRateGesture(); });
       rateInput?.addEventListener('input', (event) => {
         if (event.target.value.trim() === '') return;
-        if (isIOSWebKit) previewRate(event.target.value);
+        if (needsAppleCare()) previewRate(event.target.value);
         else applyRate(event.target.value);
       });
       rateInput?.addEventListener('change', (event) => {
-        if (isIOSWebKit) void commitRate(event.target.value);
+        if (needsAppleCare()) void commitRate(event.target.value);
         else applyRate(event.target.value);
       });
       const initializeVideo = () => {
@@ -853,7 +856,7 @@ function renderNativeFramePlayerScript() {
           video.currentTime = bounds.startSeek;
         } else if (reachedEnd || (bounds.end !== null && video.currentTime >= bounds.end - 0.005)) {
           if (loopInput?.checked) {
-            if (isIOSWebKit && !runtime.manual) void rewindIOSLoop(bounds);
+            if (needsAppleCare() && !runtime.manual) void rewindIOSLoop(bounds);
             else {
               runtime.restarted = true;
               video.currentTime = bounds.startSeek;
@@ -898,7 +901,7 @@ function renderNativeFramePlayerScript() {
         if (isSharedSide()) return;
         const bounds = segmentBounds();
         if (loopInput?.checked) {
-          if (isIOSWebKit && !runtime.manual) void rewindIOSLoop(bounds);
+          if (needsAppleCare() && !runtime.manual) void rewindIOSLoop(bounds);
           else {
             runtime.restarted = true;
             video.currentTime = bounds.startSeek;
@@ -982,6 +985,7 @@ function renderNativeFramePlayerScript() {
       const status = controls?.querySelector('[data-frame-player-status]');
       const state = { index: 0, count: 0, playing: false, rate: RATE_DEFAULT, ratePreview: null, rateCommitSerial: 0, rateGestureActive: false, rateGestureResume: false, rateGestureSettled: null, sync: null, initialized: false, initializing: false, loopTransition: false, rateTransition: false, settling: false, manual: false, manualTime: null, manualTimestamp: null, manualCancel: null, manualSerial: 0, operationSerial: 0, rateSerial: 0 };
       const sideStatuses = sides.map((side) => side.querySelector('[data-frame-side-status]'));
+      const needsAppleCare = () => isIOSWebKit && !videos.every((video) => video?.directVideo);
       const setStatus = (message, stateName = '') => { if (status) { status.textContent = message; status.dataset.state = stateName; } };
       const loopEnabled = () => block.dataset.commonLoopEnabled !== 'false' && (!loopInput || loopInput.checked !== false);
       const mapping = () => createDualFrameMap({
@@ -1073,7 +1077,7 @@ function renderNativeFramePlayerScript() {
         if (message) setStatus(message, 'loaded');
         update();
         // On a busy computer the two videos can stop apart: bring both to the numbered moment.
-        if (wasMoving && !isIOSWebKit) void seekControl(state.index, false);
+        if (wasMoving && !needsAppleCare()) void seekControl(state.index, false);
       };
       const seekControl = async (target, announce = true, { bootstrap = false } = {}) => {
         if (!state.initialized && !bootstrap) {
@@ -1155,7 +1159,7 @@ function renderNativeFramePlayerScript() {
           update();
           return;
         }
-        const shouldProtectTransition = isIOSWebKit && !state.manual && state.playing;
+        const shouldProtectTransition = needsAppleCare() && !state.manual && state.playing;
         if (!shouldProtectTransition) {
           setRate(nextRate);
           return;
@@ -1195,7 +1199,7 @@ function renderNativeFramePlayerScript() {
         }
       };
       const beginSharedRateGesture = () => {
-        if (!isIOSWebKit || state.manual || state.rateGestureActive) return;
+        if (!needsAppleCare() || state.manual || state.rateGestureActive) return;
         state.rateCommitSerial += 1;
         state.ratePreview = null;
         state.rateGestureActive = true;
@@ -1208,7 +1212,7 @@ function renderNativeFramePlayerScript() {
         update();
       };
       const applySharedRateGesture = (requested) => {
-        if (!isIOSWebKit || state.manual) {
+        if (!needsAppleCare() || state.manual) {
           setRate(requested);
           return;
         }
@@ -1224,7 +1228,7 @@ function renderNativeFramePlayerScript() {
         update();
       };
       const endSharedRateGesture = async () => {
-        if (!isIOSWebKit || !state.rateGestureActive) return;
+        if (!needsAppleCare() || !state.rateGestureActive) return;
         const shouldResume = state.rateGestureResume;
         const settled = state.rateGestureSettled;
         const serial = ++state.rateCommitSerial;
@@ -1301,26 +1305,26 @@ function renderNativeFramePlayerScript() {
       toggle?.addEventListener('click', () => { if (!toggle.disabled) void togglePlayback(); });
       resetRate?.addEventListener('click', () => {
         if (resetRate.disabled) return;
-        if (isIOSWebKit) void commitSharedRate(RATE_DEFAULT);
+        if (needsAppleCare()) void commitSharedRate(RATE_DEFAULT);
         else setRate(RATE_DEFAULT);
       });
       timeline?.addEventListener('input', (event) => { void seekControl(numberValue(event.target.value, 0)); });
-      rateSlider?.addEventListener('pointerdown', () => { if (isIOSWebKit) beginSharedRateGesture(); });
-      rateSlider?.addEventListener('pointerup', () => { if (isIOSWebKit) void endSharedRateGesture(); });
-      rateSlider?.addEventListener('pointercancel', () => { if (isIOSWebKit) void endSharedRateGesture(); });
+      rateSlider?.addEventListener('pointerdown', () => { if (needsAppleCare()) beginSharedRateGesture(); });
+      rateSlider?.addEventListener('pointerup', () => { if (needsAppleCare()) void endSharedRateGesture(); });
+      rateSlider?.addEventListener('pointercancel', () => { if (needsAppleCare()) void endSharedRateGesture(); });
       rateSlider?.addEventListener('input', (event) => {
         const rate = sliderToRate(event.target.value);
-        if (isIOSWebKit) applySharedRateGesture(rate);
+        if (needsAppleCare()) applySharedRateGesture(rate);
         else setRate(rate);
       });
-      rateSlider?.addEventListener('change', () => { if (isIOSWebKit) void endSharedRateGesture(); });
+      rateSlider?.addEventListener('change', () => { if (needsAppleCare()) void endSharedRateGesture(); });
       rateInput?.addEventListener('input', (event) => {
         if (event.target.value.trim() === '') return;
-        if (isIOSWebKit) previewSharedRate(event.target.value);
+        if (needsAppleCare()) previewSharedRate(event.target.value);
         else setRate(event.target.value);
       });
       rateInput?.addEventListener('change', (event) => {
-        if (isIOSWebKit) void commitSharedRate(event.target.value);
+        if (needsAppleCare()) void commitSharedRate(event.target.value);
         else setRate(event.target.value);
       });
       loopInput?.addEventListener('change', (event) => { block.dataset.commonLoopEnabled = event.target.checked ? 'true' : 'false'; update(); });

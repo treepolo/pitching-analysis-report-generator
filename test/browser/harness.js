@@ -35,7 +35,8 @@ function installProbe() {
   canvas.height = 20;
   const context = canvas.getContext('2d', { willReadFrequently: true });
   globalThis.pictureOf = (video) => {
-    context.drawImage(video, 0, 50, 480, 20, 0, 0, 480, 20);
+    const direct = video.parentElement.querySelector('[data-direct-picture]');
+    context.drawImage(direct || video, 0, 50, 480, 20, 0, 0, 480, 20);
     const { data } = context.getImageData(0, 10, 480, 1);
     let frame = 0;
     for (let bit = 0; bit < 12; bit += 1) if (data[(bit * 40 + 20) * 4] > 128) frame |= 1 << bit;
