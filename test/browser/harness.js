@@ -85,7 +85,7 @@ async function startElectron(root, environment = {}) {
   const pageFor = async (id) => {
     const run = (fn, ...args) => call('evaluate', { id, code: `(${fn})(...${JSON.stringify(args)})` });
     await run(installProbe);
-    return { run, input: (events) => call('input', { id, events }), close: () => call('close', { id }) };
+    return { run, input: (events) => call('input', { id, events }), touch: (points) => call('touch', { id, points }), close: () => call('close', { id }) };
   };
   return {
     openReport: async (file, options = {}) => pageFor(await call('openReport', { url: pathToFileURL(file).href, ...options })),

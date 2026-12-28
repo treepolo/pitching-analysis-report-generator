@@ -63,6 +63,12 @@ function iosRangeDragScript() {
     && active.pointerId === event.pointerId
   );
 
+  // The browser's own slider would follow the same finger, by the edge of its
+  // thumb and so to a slightly other place, and the two would take turns.
+  document.addEventListener('touchstart', (event) => {
+    if (event.target?.closest?.(selector)) event.preventDefault();
+  }, { capture: true, passive: false });
+
   document.addEventListener('pointerdown', (event) => {
     const input = event.target?.closest?.(selector);
     if (!input || input.disabled || event.isPrimary === false) return;

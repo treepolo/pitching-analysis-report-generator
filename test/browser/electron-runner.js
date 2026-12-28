@@ -59,6 +59,19 @@ const commands = {
       await new Promise((resolve) => setTimeout(resolve, 16));
     }
   },
+  // A real finger that touches the first point, moves over the others and lets go.
+  async touch({ id, points }) {
+    const { debugger: device } = windows.get(id).webContents;
+    device.attach('1.3');
+    await device.sendCommand('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+    const send = async (type, touchPoints) => {
+      await device.sendCommand('Input.dispatchTouchEvent', { type, touchPoints });
+      await new Promise((resolve) => setTimeout(resolve, 16));
+    };
+    for (const [i, point] of points.entries()) await send(i === 0 ? 'touchStart' : 'touchMove', [point]);
+    await send('touchEnd', []);
+    device.detach();
+  },
   close({ id }) {
     windows.get(id).destroy();
     windows.delete(id);

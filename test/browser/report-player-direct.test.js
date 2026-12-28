@@ -118,6 +118,32 @@ test('direct: one video follows the finger in Safari, which has a seek of its ow
   assert.ok(seen.pictures > 8, `${seen.pictures} pictures while dragging`);
 });
 
+for (const [name, files, blocks] of [['one video', ['cfr-240.mp4'], single], ['compared videos', ['cfr-240.mp4', 'cfr-240.mp4'], comparison]]) {
+  test(`direct: a slow finger on an iPad moves only forward, and ends where it lets go (${name})`, { skip }, async () => {
+    const page = await openReport(files, blocks(), { userAgent: IPAD });
+    const { x, y, width } = await page.run(async () => {
+      const { timeline } = report;
+      timeline.scrollIntoView({ block: 'center', behavior: 'instant' });
+      await report.goTo(Math.round(report.total() * 0.15));
+      globalThis.positions = [];
+      timeline.addEventListener('input', () => positions.push(Number(timeline.value)));
+      const box = timeline.getBoundingClientRect();
+      return { x: box.x, y: box.y + box.height / 2, width: box.width };
+    });
+    // From the thumb, where the browser would take part.
+    const points = Array.from({ length: 80 }, (_, i) => ({ x: Math.round(x + 10 + (width - 20) * 0.15 + i / 2), y: Math.round(y) }));
+    await page.touch(points);
+    const { positions, total, label } = await page.run(async () => {
+      await report.settled();
+      return { positions, total: report.total(), label: report.label() };
+    });
+    await page.close();
+    assert.ok(new Set(positions).size > 5);
+    assert.deepEqual(positions, [...positions].sort((a, b) => a - b));
+    assert.equal(label, Math.round((points.at(-1).x - x) / width * (total - 1)));
+  });
+}
+
 test('direct: dragging compared videos on an iPad stays within its small memory', { skip }, async () => {
   const page = await openReport(['cfr-240.mp4', 'cfr-240.mp4'], comparison(), { userAgent: IPAD });
   const { peak, ...ended } = await page.run(`async () => {
