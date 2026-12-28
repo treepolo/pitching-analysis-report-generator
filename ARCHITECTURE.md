@@ -115,5 +115,6 @@ The iPhone/iPad browser report opener is a first-class product surface, not a ha
 - Deployment owner: `.github/workflows/report-opener-pages.yml`.
 - Contract test: `test/report-opener.test.js`.
 - The opener reads a user-selected single-HTML report locally through the browser and must not upload report contents to GitHub, TREEPOLO, or another service.
+- Safari restores a page after a crash together with its chosen file and frame. The opener therefore opens a report only after its button was pressed, and explains an interruption instead of retrying (`test/browser/report-opener.test.js`).
 - GitHub Pages receives the `report-opener/` directory as a deployment artifact. Any legacy `gh-pages` branch content is non-canonical and must not be edited as a source of truth.
 - Changes to the opener source, its contract test, or its deployment workflow trigger the dedicated Pages workflow; deployment is gated by the opener contract test.
