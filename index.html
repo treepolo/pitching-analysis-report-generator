@@ -35,7 +35,7 @@
       <h1 id="title">開啟投球分析報告</h1>
       <p class="lead">選擇已下載到 iPhone 或 iPad「檔案」中的單一網頁報告。</p>
       <button id="choose-report" class="open-button" type="button">選擇報告檔案</button>
-      <input id="report-file" type="file" accept=".html,.htm,text/html" hidden>
+      <input id="report-file" type="file" autocomplete="off" accept=".html,.htm,text/html" hidden>
       <p class="privacy">報告只會在這台裝置的瀏覽器中讀取，不會上傳到 TREEPOLO 或 GitHub。</p>
       <p id="status" class="status" role="status" aria-live="polite"></p>
     </section>
@@ -43,74 +43,97 @@
 
   <section id="viewer" class="viewer" hidden aria-label="投球分析報告">
     <div id="loading" class="loading">正在開啟報告…</div>
-    <iframe
-      id="report-frame"
-      class="report-frame"
-      title="投球分析報告"
-      sandbox="allow-scripts allow-forms allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox"
-      allow="autoplay; fullscreen"
-      referrerpolicy="no-referrer"
-    ></iframe>
+    <template id="report-frame">
+      <iframe
+        class="report-frame"
+        title="投球分析報告"
+        sandbox="allow-scripts allow-forms allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox"
+        allow="autoplay; fullscreen"
+        referrerpolicy="no-referrer"
+      ></iframe>
+    </template>
   </section>
 
   <script>
+    // Safari reloads this page by itself after a crash, and puts back what it
+    // held: the chosen file, with a change event as if the reader had chosen it
+    // once more, and the address of the frame. A report that ends the page would
+    // so open again and again. Hence a report opens only after the button was
+    // pressed on this very page, in a frame made for it.
     (() => {
+      const OPEN = 'report-open';
       const launcher = document.getElementById('launcher');
       const viewer = document.getElementById('viewer');
-      const chooseButton = document.getElementById('choose-report');
       const input = document.getElementById('report-file');
       const status = document.getElementById('status');
       const loading = document.getElementById('loading');
-      const frame = document.getElementById('report-frame');
-      let activeUrl = '';
+      const template = document.getElementById('report-frame');
+      let pressed = false;
 
       const setStatus = (message, state = '') => {
         status.textContent = message;
         status.dataset.state = state;
       };
 
-      const releaseActiveUrl = () => {
-        if (!activeUrl) return;
-        URL.revokeObjectURL(activeUrl);
-        activeUrl = '';
+      // Still set when the page starts: the last one ended without leaving.
+      const remember = (open) => {
+        try {
+          if (open) sessionStorage.setItem(OPEN, '1');
+          else sessionStorage.removeItem(OPEN);
+        } catch { /* Without storage only the explanation is missing. */ }
+      };
+      const wasCutOff = () => {
+        try { return sessionStorage.getItem(OPEN) !== null; } catch { return false; }
       };
 
-      const openReport = (file) => {
-        if (!file) return;
-        const fileName = String(file.name || '');
-        const looksLikeHtml = /\.html?$/iu.test(fileName) || file.type === 'text/html';
-        if (!looksLikeHtml) {
+      const isReadable = async (file) => {
+        try {
+          return (await file.slice(0, 1024).arrayBuffer()).byteLength > 0;
+        } catch {
+          return false;
+        }
+      };
+
+      const openReport = async (file) => {
+        if (!/\.html?$/iu.test(file.name) && file.type !== 'text/html') {
           setStatus('請選擇輸出器產生的 .html 報告檔。', 'error');
-          input.value = '';
+          return;
+        }
+        setStatus('正在開啟報告…');
+        if (!await isReadable(file)) {
+          setStatus('找不到這份報告，或檔案無法讀取。請重新選擇。', 'error');
           return;
         }
 
-        releaseActiveUrl();
-        setStatus('正在開啟報告…');
         const htmlFile = file.type === 'text/html'
           ? file
           : new Blob([file], { type: 'text/html;charset=utf-8' });
-        activeUrl = URL.createObjectURL(htmlFile);
-        loading.hidden = false;
-        viewer.hidden = false;
+        const frame = template.content.firstElementChild.cloneNode();
+        frame.addEventListener('load', () => { loading.hidden = true; });
+        frame.src = URL.createObjectURL(htmlFile);
+        remember(true);
         launcher.hidden = true;
-        frame.src = activeUrl;
+        viewer.hidden = false;
+        viewer.append(frame);
       };
 
-      chooseButton.addEventListener('click', () => {
+      document.getElementById('choose-report').addEventListener('click', () => {
         setStatus('');
+        pressed = true;
+        input.value = ''; // so that the same file can be chosen again
         input.click();
       });
 
       input.addEventListener('change', () => {
-        openReport(input.files && input.files[0]);
+        if (!pressed || !input.files[0]) return;
+        pressed = false;
+        void openReport(input.files[0]);
       });
 
-      frame.addEventListener('load', () => {
-        loading.hidden = true;
-      });
-
-      window.addEventListener('pagehide', releaseActiveUrl, { once: true });
+      if (wasCutOff()) setStatus('報告剛才意外中斷了，請重新選擇報告。', 'error');
+      remember(false);
+      window.addEventListener('pagehide', () => remember(false));
+      window.addEventListener('pageshow', (event) => { if (event.persisted) remember(!viewer.hidden); });
     })();
   </script>
 </body>
