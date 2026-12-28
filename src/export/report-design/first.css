@@ -5,6 +5,8 @@
 .pic,.shade{position:absolute;left:0;right:0;top:0;bottom:0}
 .pic{background:url(first-cover.jpg) 50% 30%/cover no-repeat}
 .shade{background:linear-gradient(rgba(10,11,10,.25),rgba(10,11,10,0) 26%,rgba(10,11,10,.12) 46%,rgba(10,11,10,.86) 78%,var(--bg))}
+/* grain within the shade, as on the monthly cover: dark tones have few steps, which show as stripes */
+@supports (mask-composite:subtract){.shade{background:var(--bg);mask:linear-gradient(transparent 85%,#000) add,linear-gradient(rgba(0,0,0,.25),transparent 26%,rgba(0,0,0,.12) 46%,rgba(0,0,0,.86) 78%,#000) subtract,url(lid-grain.png) 0 0/80px}}
 .front{position:relative;width:100%;padding:0 var(--gut) clamp(26px,5vh,46px)}
 h1{font-size:calc(min(15.4vw,44vh)*var(--fit,1));line-height:1.14;white-space:nowrap;color:var(--paper);margin-left:-.03em}
 h1 span{display:inline-block;overflow:hidden;vertical-align:top}h1 b{display:block;font-weight:inherit}
