@@ -214,6 +214,28 @@ test('generator: videos of a closed project leave nothing behind', { skip }, asy
   assert.deepEqual(left, { canvas: null, active: false });
 });
 
+test('generator: a finished export is shown in its folder, a cancelled one is not', { skip }, async () => {
+  const outputDirectory = path.join(root, 'output');
+  const exportAs = (outputKind, cancel = false) => page.run(async (request, stop) => {
+    const { jobId } = await window.pitchingApp.startExport(request);
+    if (stop) await window.pitchingApp.cancelExport(jobId);
+    const { status, result } = await window.pitchingApp.waitForExport(jobId);
+    await sleep(50);
+    return { status, result };
+  }, { projectId: projects.slow, outputDirectory, reportName: outputKind, outputKind }, cancel);
+
+  const { result: file } = await exportAs('single-html');
+  const expected = path.join(file.folderPath, file.reportFileName);
+  assert.deepEqual(await electron.revealed(), [expected]);
+  await fs.access(expected);
+  const { result: folder } = await exportAs('folder');
+  assert.deepEqual(await electron.revealed(), [folder.folderPath]);
+  const { result: zip } = await exportAs('zip');
+  assert.deepEqual(await electron.revealed(), [zip.zipPath]);
+  assert.equal((await exportAs('single-html', true)).status, 'cancelled');
+  assert.deepEqual(await electron.revealed(), []);
+});
+
 test('generator: a drag also works where a decoded picture cannot be copied', { skip }, async () => {
   await page.run(openInGenerator, projects.fast);
   const shown = await page.run(async () => {

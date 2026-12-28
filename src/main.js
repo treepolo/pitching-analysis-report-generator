@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, dialog, ipcMain, Menu } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, Menu, shell } = require('electron');
 const gpuDisabled = process.env.PITCHING_DISABLE_GPU === '1' || process.argv.includes('--disable-gpu');
 if (gpuDisabled) {
   app.commandLine.appendSwitch('disable-gpu');
@@ -51,6 +51,14 @@ const closeGuards = new WeakMap();
 
 if (!isPathInside(APP_ROOT, PROJECT_ROOT)) {
   throw new Error('PITCHING_PROJECT_ROOT must stay inside the application project root');
+}
+
+// Shows what was exported in the file manager, selected and ready to send.
+async function revealExport({ jobId }) {
+  const { status, result } = await exportJobs.wait(jobId);
+  if (status !== 'completed') return;
+  shell.showItemInFolder(result.zipPath
+    || (result.singleHtml ? path.join(result.folderPath, result.reportFileName) : result.folderPath));
 }
 
 const projectStore = createProjectStore(PROJECT_ROOT, { boundaryRoot: APP_ROOT });
@@ -495,7 +503,7 @@ function registerIpc() {
     assertTrustedSender(event);
     const projectId = payload?.projectId;
     const project = await projectStore.readProject(projectId);
-    return exportJobs.start({
+    const started = await exportJobs.start({
       projectId: project.id,
       projectRoot: PROJECT_ROOT,
       reportDocument: project,
@@ -504,6 +512,8 @@ function registerIpc() {
       reportName: payload?.reportName ?? project.reportTitle ?? project.displayName,
       outputKind: payload?.outputKind,
     });
+    void revealExport(started);
+    return started;
   });
   ipcMain.handle('export:status', (event, jobId) => {
     assertTrustedSender(event);
@@ -517,9 +527,11 @@ function registerIpc() {
     assertTrustedSender(event);
     return exportJobs.cancel(jobId);
   });
-  ipcMain.handle('export:retry', (event, jobId) => {
+  ipcMain.handle('export:retry', async (event, jobId) => {
     assertTrustedSender(event);
-    return exportJobs.retry(jobId);
+    const started = await exportJobs.retry(jobId);
+    void revealExport(started);
+    return started;
   });
   ipcMain.handle('app:info', (event) => {
     assertTrustedSender(event);

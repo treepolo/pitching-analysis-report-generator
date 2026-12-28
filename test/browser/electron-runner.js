@@ -6,12 +6,13 @@
 if (!process.versions.electron) return;
 
 const path = require('node:path');
-const { app, BrowserWindow } = require('electron');
+const { app, BrowserWindow, shell } = require('electron');
 
 app.on('window-all-closed', () => {});
 process.on('disconnect', () => app.exit(0));
 
 const windows = new Map();
+const revealed = [];
 let nextWindowId = 1;
 
 function track(window) {
@@ -34,7 +35,10 @@ const commands = {
     await window.loadURL(url);
     return track(window);
   },
+  revealed: () => revealed.splice(0),
   async openGenerator() {
+    // Notes what would be shown in the file manager.
+    shell.showItemInFolder = (file) => { revealed.push(file); };
     // The real application: PITCHING_PROJECT_ROOT selects the test project.
     const applicationRoot = path.join(__dirname, '..', '..');
     app.setAppPath(applicationRoot);

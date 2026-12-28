@@ -90,6 +90,7 @@ async function startElectron(root, environment = {}) {
   return {
     openReport: async (file, options = {}) => pageFor(await call('openReport', { url: pathToFileURL(file).href, ...options })),
     openGenerator: async () => pageFor(await call('openGenerator')),
+    revealed: () => call('revealed'),
     stop: () => new Promise((resolve) => {
       child.removeAllListeners('exit');
       child.on('exit', resolve);
