@@ -1,3 +1,5 @@
 .pic{background-image:url(monthly-cover.jpg)}
-/* dark tones have few steps: without grain the photograph fades in with stripes */
-.shade::after{content:"";position:absolute;left:0;right:0;top:0;bottom:0;background:url(lid-grain.png) 0 0/80px;opacity:.4}
+/* Dark tones have few steps, which show as stripes. Grain within the shade itself
+   breaks them up; laid over the photograph it would only cover them. */
+@supports (mask-composite:subtract){.shade{--from:rgba(0,0,0,.1) 30%,rgba(0,0,0,.82) 74%;background:var(--bg);mask:linear-gradient(transparent 80%,#000) add,linear-gradient(var(--from),#000) subtract,url(lid-grain.png) 0 0/80px}
+@media(max-width:820px){.shade{--from:rgba(0,0,0,.05) 30%,rgba(0,0,0,.55) 72%}}}
