@@ -328,6 +328,8 @@
     const surface = sideElement?.querySelector('[data-frame-surface]');
     const video = sideElement?.querySelector('[data-inline-video]');
     if (!surface || !video) return;
+    const { top, bottom } = surface.getBoundingClientRect();
+    if (bottom < 0 || top > window.innerHeight) return;
     const overlay = ensureSelectionOverlay(surface);
     const selectedCircle = overlay?.querySelector('[data-annotation-selection-explicit]');
     const currentCircle = overlay?.querySelector('[data-annotation-selection-current]');

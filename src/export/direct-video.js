@@ -644,6 +644,9 @@ function directVideoFactory() {
     open() {
       const others = awake.filter((player) => player !== this);
       const claim = this.claim();
+      // The finger comes first: preparing the other videos can wait until it rests.
+      const block = this.video.closest(PLAYER);
+      if (claim === -Infinity && players.some((player) => player.dragging(300) && !block?.contains(player.video))) return false;
       while (others.length >= AWAKE_LIMIT) {
         const least = others.reduce((a, b) => (b.job() === null || (a.job() !== null && b.claim() < a.claim()) ? b : a));
         if (least.job() !== null && least.claim() >= claim) {

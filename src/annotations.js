@@ -302,10 +302,12 @@
     if (!surface || !video || !overlay) return;
     const rect = actualVideoRect(surface, video);
     if (!rect) {
-      overlay.replaceChildren();
+      setMarks(overlay, '');
       return;
     }
-    overlay.setAttribute('viewBox', `0 0 ${Math.max(1, rect.surfaceRect.width)} ${Math.max(1, rect.surfaceRect.height)}`);
+    if (rect.surfaceRect.bottom < 0 || rect.surfaceRect.top > window.innerHeight) return;
+    const viewBox = `0 0 ${Math.max(1, rect.surfaceRect.width)} ${Math.max(1, rect.surfaceRect.height)}`;
+    if (overlay.getAttribute('viewBox') !== viewBox) overlay.setAttribute('viewBox', viewBox);
     const annotations = annotationsFor(card, side, { create: false });
     const uiState = stateFor(card, side);
     const frame = currentFrame(card, side);
@@ -317,43 +319,39 @@
     } else if (!uiState.editing) {
       uiState.lastFrame = frame;
     }
-    const nodes = [];
+    const at = (point) => [rect.left + point.x * rect.width, rect.top + point.y * rect.height];
+    let marks = '';
     if (annotations) {
       for (const track of annotations.tracks) {
         if (!track.visible) continue;
         const points = visiblePoints(track, frame);
+        const color = escapeAnnotationHtml(track.color);
         if (annotations.view.showLines && points.length >= 2) {
-          const polyline = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
-          polyline.setAttribute('points', points.map((point) => `${rect.left + point.x * rect.width},${rect.top + point.y * rect.height}`).join(' '));
-          polyline.setAttribute('stroke', track.color);
-          polyline.setAttribute('class', 'annotation-line');
-          nodes.push(polyline);
+          marks += `<polyline points="${points.map((point) => at(point).join(',')).join(' ')}" stroke="${color}" class="annotation-line"/>`;
         }
         if (annotations.view.showPoints) {
-          points.forEach((point) => {
-            const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-            circle.setAttribute('cx', String(rect.left + point.x * rect.width));
-            circle.setAttribute('cy', String(rect.top + point.y * rect.height));
-            circle.setAttribute('r', '5');
-            circle.setAttribute('fill', track.color);
-            circle.setAttribute('class', 'annotation-point');
-            nodes.push(circle);
-          });
+          for (const point of points) {
+            const [x, y] = at(point);
+            marks += `<circle cx="${x}" cy="${y}" r="5" fill="${color}" class="annotation-point"/>`;
+          }
         }
       }
     }
     const active = activeTrack(card, side);
     if (uiState.editing && active && uiState.preview) {
-      const preview = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-      preview.setAttribute('cx', String(rect.left + uiState.preview.x * rect.width));
-      preview.setAttribute('cy', String(rect.top + uiState.preview.y * rect.height));
-      preview.setAttribute('r', '7');
-      preview.setAttribute('fill', 'none');
-      preview.setAttribute('stroke', active.color);
-      preview.setAttribute('class', 'annotation-preview-point');
-      nodes.push(preview);
+      const [x, y] = at(uiState.preview);
+      marks += `<circle cx="${x}" cy="${y}" r="7" fill="none" stroke="${escapeAnnotationHtml(active.color)}" class="annotation-preview-point"/>`;
     }
-    overlay.replaceChildren(...nodes);
+    setMarks(overlay, marks);
+  }
+
+  // This runs for every video at every screen refresh. Marks drawn anew without
+  // a change would take the time that the picture under a dragging finger needs.
+  const drawnMarks = new WeakMap();
+  function setMarks(overlay, marks) {
+    if ((drawnMarks.get(overlay) ?? '') === marks) return;
+    drawnMarks.set(overlay, marks);
+    overlay.innerHTML = marks;
   }
 
   function trackRows(annotations) {
@@ -653,7 +651,6 @@
   if (canvas) new MutationObserver(ensureAllUi).observe(canvas, { childList: true, subtree: true });
 
   function animationLoop() {
-    ensureAllUi();
     document.querySelectorAll('[data-inline-video-block][data-frame-player]').forEach((card) => {
       sidesForCard(card).forEach((side) => drawSide(card, side));
     });

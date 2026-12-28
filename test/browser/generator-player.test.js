@@ -46,6 +46,9 @@ test.before(async () => {
     }])).project.id,
     unknown: (await createProject(root, ['unknown-timing.webm'], single())).project.id,
     old240: old240.project.id,
+    many: (await createProject(root, ['cfr-240.mp4'], ([asset]) => Array.from({ length: 6 }, (_, i) => ({
+      id: `video-${i}`, type: 'singleVideo', label: 'Video', mediaAssetId: asset, segmentUnit: 'frames', annotations: track([1, 2, 3]),
+    })))).project.id,
   };
   electron = await startElectron(root, { PITCHING_PROJECT_ROOT: root });
   page = await electron.openGenerator();
@@ -209,6 +212,42 @@ test('generator: videos of a closed project leave nothing behind', { skip }, asy
     return { canvas: video.parentElement?.querySelector('[data-direct-picture]') ?? null, active: video.directVideo };
   }, projects.slow);
   assert.deepEqual(left, { canvas: null, active: false });
+});
+
+test('generator: beside a dragged video, the others neither decode nor redraw', { skip }, async () => {
+  await page.run(async (id) => {
+    await openProject(id);
+    await until(() => document.querySelectorAll('[data-direct-picture]').length === 6, 'all videos to be shown');
+    await sleep(300);
+  }, projects.many);
+  const seen = await page.run(async () => {
+    let redrawn = 0;
+    const observer = new MutationObserver((records) => { redrawn += records.length; });
+    document.querySelectorAll('[data-annotation-overlay]').forEach((overlay) => observer.observe(overlay, { childList: true, attributes: true }));
+    await sleep(300);
+    const idle = redrawn;
+    const Decoder = VideoDecoder;
+    let opened = 0;
+    let marks = 0;
+    globalThis.VideoDecoder = class extends Decoder { constructor(init) { super(init); opened += 1; } };
+    const cards = [...document.querySelectorAll('[data-frame-player]')];
+    cards[0].scrollIntoView({ block: 'center', behavior: 'instant' });
+    const timeline = cards[0].querySelector('[data-frame-timeline]');
+    for (let i = 0; i < 40; i += 1) {
+      timeline.value = String(i * 5);
+      timeline.dispatchEvent(new Event('input', { bubbles: true }));
+      if (i === 5) opened = 0; // from here on it is a drag
+      if (i === 10) marks = cards[0].querySelectorAll('[data-annotation-overlay] circle').length;
+      if (i === 10) cards.at(-1).scrollIntoView({ behavior: 'instant' });
+      await sleep(16);
+    }
+    globalThis.VideoDecoder = Decoder;
+    observer.disconnect();
+    return { marks, idle, opened };
+  });
+  assert.equal(seen.marks, 3);
+  assert.equal(seen.idle, 0);
+  assert.equal(seen.opened, 0);
 });
 
 test('generator: a speed can be typed, also while playing', { skip }, async () => {
