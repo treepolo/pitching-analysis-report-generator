@@ -293,6 +293,30 @@ test('report: a segment stops on its last frame, and looping stays inside it', {
   }
 });
 
+for (const [device, userAgent] of [['report', undefined], ['report on iPad', IPAD]]) {
+  test(`${device}: the pause button works while the video returns to its start`, { skip }, async () => {
+    const page = await openReport(['cfr-30.mp4'], single({ loop: { enabled: true } }), { userAgent });
+    const result = await page.run(async () => {
+      const toggle = report.shell.querySelector('[data-frame-action="toggle"]');
+      await report.goTo(report.total() - 3);
+      const ended = new Promise((resolve) => { report.videos[0].addEventListener('ended', resolve, { once: true }); });
+      report.click('toggle');
+      await ended;
+      const pressed = toggle.getAttribute('aria-pressed');
+      report.click('toggle');
+      await sleep(300);
+      await report.settled();
+      const { label, pictures, playing } = report.state();
+      report.click('toggle');
+      await sleep(400);
+      return { pressed, playing, label, pictures, again: report.playing() };
+    });
+    await page.close();
+    assert.deepEqual([result.pressed, result.playing, result.again], ['true', false, true]);
+    assert.deepEqual(result.pictures, [result.label]);
+  });
+}
+
 // The browser's player on Apple devices pauses for every loop; direct decoding does not.
 if (decoding === 'browser') {
 test('report on iPad: touching the timeline during a loop rewind keeps the video paused', { skip }, async () => {

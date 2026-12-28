@@ -886,8 +886,15 @@ function renderNativeFramePlayerScript() {
         if (loopInput?.checked) {
           if (needsAppleCare() && !runtime.manual) void rewindIOSLoop(bounds);
           else {
+            // On its way back to the start it is still playing to the reader: the button pauses.
+            runtime.playing = true;
+            runtime.lifecycle = 'playing';
             video.currentTime = bounds.startSeek;
-            void video.play().catch(() => {});
+            void video.play().catch(() => {
+              if (video.paused) runtime.playing = false;
+              updateControls();
+            });
+            updateControls();
           }
           return;
         }
