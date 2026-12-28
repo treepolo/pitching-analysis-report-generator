@@ -237,6 +237,8 @@ function directVideoFactory() {
       property('videoHeight', () => this.table.size[1]);
       method('play', () => this.play());
       method('pause', () => this.pause());
+      // Only Safari has it, and the players use it for a drag where it exists.
+      if (typeof video.fastSeek === 'function') method('fastSeek', (value) => this.seek(Number(value) || 0));
       if (typeof video.requestVideoFrameCallback !== 'function') return;
       const request = nativeProperty('requestVideoFrameCallback').value;
       const cancel = nativeProperty('cancelVideoFrameCallback').value;

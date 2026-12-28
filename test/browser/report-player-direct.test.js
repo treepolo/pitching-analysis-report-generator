@@ -97,6 +97,27 @@ for (const userAgent of [undefined, IPAD]) {
   });
 }
 
+test('direct: one video follows the finger in Safari, which has a seek of its own for drags', { skip }, async () => {
+  const page = await openReport(['cfr-240.mp4'], single(), {
+    userAgent: IPAD,
+    before: () => { HTMLMediaElement.prototype.fastSeek = function fastSeek() { this.nativeSeeks = (this.nativeSeeks || 0) + 1; }; },
+  });
+  const seen = await page.run(async () => {
+    const [video] = report.videos;
+    const shown = new Set();
+    for (let i = 0; i < 60; i += 1) {
+      report.timeline.value = String(i * 3);
+      report.timeline.dispatchEvent(new Event('input', { bubbles: true }));
+      await sleep(16);
+      shown.add(pictureOf(video));
+    }
+    return { pictures: shown.size, native: video.nativeSeeks || 0 };
+  });
+  await page.close();
+  assert.equal(seen.native, 0);
+  assert.ok(seen.pictures > 8, `${seen.pictures} pictures while dragging`);
+});
+
 test('direct: dragging compared videos on an iPad stays within its small memory', { skip }, async () => {
   const page = await openReport(['cfr-240.mp4', 'cfr-240.mp4'], comparison(), { userAgent: IPAD });
   const { peak, ...ended } = await page.run(`async () => {
