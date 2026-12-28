@@ -22,8 +22,10 @@ const INLINE_VIDEO_SOURCE_ATTRIBUTE = 'data-tree-polo-inline-video-src';
 const INLINE_VIDEO_PAYLOAD_ATTRIBUTE = 'data-tree-polo-inline-video-payload';
 const INLINE_VIDEO_MEDIA_TYPE_ATTRIBUTE = 'data-tree-polo-inline-video-media-type';
 
-// Characters of base64 per script tag, a multiple of four. The browser keeps a
+// Characters of base64 per comment, a multiple of four. The browser keeps a
 // second copy of a long text while and after reading it, but not of short ones.
+// Comments, because Windows Defender examines the content of every script
+// before it lets the browser read the file: 10 seconds for 265 MB, not 1.
 const PAYLOAD_PIECE = 64 * 1024;
 
 function escapeRegex(value) {
@@ -74,10 +76,8 @@ function renderInlineVideoRuntime() {
   const margin = 400;
   let decodeQueue = Promise.resolve();
 
-  document.querySelectorAll('script[' + payloadAttribute + ']').forEach((node) => {
-    const key = node.getAttribute(payloadAttribute);
-    if (!payloads.has(key)) payloads.set(key, []);
-    payloads.get(key).push(node);
+  document.querySelectorAll('[' + payloadAttribute + ']').forEach((node) => {
+    payloads.set(node.getAttribute(payloadAttribute), node);
   });
 
   const yieldToBrowser = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -93,16 +93,18 @@ function renderInlineVideoRuntime() {
   // store, so that a video is never in memory twice.
   const materialize = async (key) => {
     if (materialized.has(key)) return materialized.get(key);
-    const nodes = payloads.get(key);
-    if (!nodes) throw new Error('Embedded video payload is missing');
-    const type = nodes[0].getAttribute(mediaTypeAttribute) || 'video/mp4';
+    const payload = payloads.get(key);
+    if (!payload) throw new Error('Embedded video payload is missing');
+    const type = payload.getAttribute(mediaTypeAttribute) || 'video/mp4';
     const stored = [];
-    while (nodes.length > 0) {
-      const pieces = nodes.splice(0, 32);
-      stored.push(new Blob(pieces.map((node) => decodeBase64(node.textContent.trim()))));
+    while (payload.firstChild) {
+      const pieces = [];
+      for (let node = payload.firstChild; node && pieces.length < 32; node = node.nextSibling) pieces.push(node);
+      stored.push(new Blob(pieces.map((node) => decodeBase64(node.data))));
       pieces.forEach((node) => node.remove());
       await yieldToBrowser();
     }
+    payload.remove();
     const blob = new Blob(stored, { type });
     materialized.set(key, blob);
     payloads.delete(key);
@@ -225,9 +227,9 @@ function appendInlineVideoPayloads(html, records) {
   const payloads = usedVideos.map((record) => {
     const pieces = [];
     for (let at = 0; at < record.base64.length || at === 0; at += PAYLOAD_PIECE) {
-      pieces.push(`<script type="application/octet-stream" ${INLINE_VIDEO_PAYLOAD_ATTRIBUTE}="${record.inlineKey}" ${INLINE_VIDEO_MEDIA_TYPE_ATTRIBUTE}="${record.mediaType}">${record.base64.slice(at, at + PAYLOAD_PIECE)}</script>`);
+      pieces.push(`<!--${record.base64.slice(at, at + PAYLOAD_PIECE)}-->`);
     }
-    return pieces.join('');
+    return `<div hidden ${INLINE_VIDEO_PAYLOAD_ATTRIBUTE}="${record.inlineKey}" ${INLINE_VIDEO_MEDIA_TYPE_ATTRIBUTE}="${record.mediaType}">${pieces.join('')}</div>`;
   }).join('');
   return injectBeforeBodyEnd(html, `${payloads}${renderInlineVideoRuntime()}`);
 }

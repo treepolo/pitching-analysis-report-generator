@@ -252,7 +252,7 @@ test('direct: a video off the screen keeps only a small picture, and is sharp ag
     scrollTo({ top: document.body.scrollHeight, behavior: 'instant' });
     await until(() => canvas().width < before.size, 'the picture to shrink');
     const away = { box: box(), label: report.label() };
-    await until(() => document.querySelectorAll('script[type="application/octet-stream"]').length === 0, 'every video to be unpacked');
+    await until(() => document.querySelectorAll('[data-tree-polo-inline-video-payload]').length === 0, 'every video to be unpacked');
     report.shell.scrollIntoView({ block: 'center', behavior: 'instant' });
     await until(() => canvas().width === before.size, 'the sharp picture');
     await report.settled();

@@ -39,11 +39,14 @@ say('\n[2] 電腦上的防毒');
 const products = spawnSync('powershell', ['-NoProfile', '-Command', '(Get-CimInstance -Namespace root/SecurityCenter2 -ClassName AntiVirusProduct).displayName -join ", "'], { encoding: 'utf8' });
 say(`  ${products.stdout?.trim() || '讀不到'}`);
 
-say('\n[3] 防毒掃描同一份內容、不同包法要多久（約一分鐘）');
+say('\n[3] 防毒掃描同一份內容、新舊包法各要多久');
 if (!fs.existsSync(scanner)) { say('  找不到 Windows 內建防毒的掃描程式，這段略過。'); process.exit(0); }
 const target = list.find(({ size }) => size < 400e6) || list[list.length - 1];
 const html = fs.readFileSync(target.full, 'latin1');
-const pieces = [...html.matchAll(/<script type="application\/octet-stream"[^>]*>([^<]*)<\/script>/gu)];
+// Reports exported before and after the video moved from scripts to comments.
+const scripts = [...html.matchAll(/<script type="application\/octet-stream"[^>]*>([^<]*)<\/script>/gu)];
+const comments = [...html.matchAll(/<!--([\w+/=]{1000,})-->/gu)];
+const pieces = scripts.length > 0 ? scripts : comments;
 if (pieces.length === 0) { say('  這份報告裡沒有內嵌影片，請換一份。'); process.exit(1); }
 const last = pieces[pieces.length - 1];
 const head = html.slice(0, pieces[0].index);
@@ -54,12 +57,8 @@ const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'report-check-'));
 try {
   const variants = [
     ['空白小檔（掃描程式本身的時間）', 'a.html', [Buffer.from('<!doctype html><p>1')]],
-    ['現在的報告', 'b.html', [Buffer.from(html, 'latin1')]],
-    ['報告去掉影片', 'c.html', [Buffer.from(head + tail, 'latin1')]],
-    ['影片文字合成一大段', 'd.html', [Buffer.from(`${head}<script type="application/octet-stream">${text.join('')}</script>${tail}`, 'latin1')]],
-    ['影片文字放在註解裡', 'e.html', [Buffer.from(`${head}<!--${text.join('')}-->${tail}`, 'latin1')]],
-    ['影片用原始資料放在網頁最後', 'f.html', [Buffer.from(`${head}${tail}<!--`, 'latin1'), video]],
-    ['只有影片原始資料', 'g.mp4', [video]],
+    ['舊包法', 'b.html', [Buffer.from(`${head}${text.map((piece) => `<script type="application/octet-stream">${piece}</script>`).join('')}${tail}`, 'latin1')]],
+    ['新包法', 'c.html', [Buffer.from(`${head}${text.map((piece) => `<!--${piece}-->`).join('')}${tail}`, 'latin1')]],
   ];
   for (const [name, file, parts] of variants) {
     const full = path.join(folder, file);

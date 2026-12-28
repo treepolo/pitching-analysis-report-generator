@@ -63,7 +63,8 @@ test('long videos are stored in short pieces that together are the original file
     rootPath,
     stagedAssets: [{ id: 'video', kind: 'video', relativePath: 'videos/long.mp4', mediaType: 'video/mp4' }],
   });
-  const pieces = [...html.matchAll(/data-tree-polo-inline-video-payload="video-1"[^>]*>([^<]*)</gu)].map((match) => match[1]);
+  const [, payload] = html.match(/data-tree-polo-inline-video-payload="video-1"[^>]*>(.*?)<\/div>/su);
+  const pieces = [...payload.matchAll(/<!--([^>]*)-->/gu)].map((match) => match[1]);
   assert.ok(pieces.length > 3 && pieces.every((piece) => piece.length <= 65536), `${pieces.length} pieces`);
   assert.ok(Buffer.concat(pieces.map((piece) => Buffer.from(piece, 'base64'))).equals(original));
 });

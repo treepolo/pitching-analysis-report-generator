@@ -263,13 +263,18 @@ function directVideoFactory() {
     }
 
     // Called with the file before the element gets its source: a Blob, or
-    // anything with its size and slice() and a url.
+    // anything with its size and slice() and a url. It can name the kind of
+    // decoder that is to be preferred.
     async attach(blob) {
       this.detach();
       const { attachment } = this;
       try {
         const table = await readFrameTable(blob);
-        const { supported } = await VideoDecoder.isConfigSupported(table.config);
+        let { supported } = await VideoDecoder.isConfigSupported(table.config);
+        if (blob.hardwareAcceleration) {
+          const wished = { ...table.config, hardwareAcceleration: blob.hardwareAcceleration };
+          if ((await VideoDecoder.isConfigSupported(wished)).supported) { supported = true; table.config = wished; }
+        }
         if (this.attachment !== attachment) return;
         if (!supported) throw new Error(`no decoder for ${table.config.codec}`);
         if (!(table.size[0] > 0 && table.size[1] > 0)) throw new Error('no picture size');
@@ -838,7 +843,8 @@ function directVideoFactory() {
       this.copying += 1;
       try {
         const [resizeWidth, resizeHeight] = this.previewSize;
-        const copy = await createImageBitmap(picture, { resizeWidth, resizeHeight, resizeQuality: 'low' });
+        const copy = await createImageBitmap(picture, { resizeWidth, resizeHeight, resizeQuality: 'low' })
+          .catch(() => this.drawnCopy(picture, resizeWidth, resizeHeight));
         if (this.generation !== generation) { copy.close(); return false; }
         this.previews.get(frame)?.close();
         this.previews.set(frame, copy);
@@ -852,6 +858,13 @@ function directVideoFactory() {
         this.copying -= 1;
         this.wake?.();
       }
+    }
+
+    // Some graphics drivers show a decoded picture but refuse to copy it.
+    drawnCopy(picture, width, height) {
+      const canvas = new OffscreenCanvas(width, height);
+      canvas.getContext('2d', { alpha: false, willReadFrequently: true }).drawImage(picture, 0, 0, width, height);
+      return canvas.transferToImageBitmap();
     }
 
     trimPreviews() {

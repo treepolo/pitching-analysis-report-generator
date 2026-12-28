@@ -1246,8 +1246,10 @@ function readMediaPart(url, from, end) {
   return part.bytes;
 }
 
+// In Electron, pictures from the graphics card's decoder may be shown but not
+// copied, and then a drag has nothing to show. Decoded in software they can.
 function inlineMediaFile(url, size) {
-  return { url, size, slice: (from, to) => ({ arrayBuffer: () => readMediaPart(url, from, Math.min(to, size)) }) };
+  return { url, size, hardwareAcceleration: 'prefer-software', slice: (from, to) => ({ arrayBuffer: () => readMediaPart(url, from, Math.min(to, size)) }) };
 }
 
 function framePlayerRuntimeForCard(card) {

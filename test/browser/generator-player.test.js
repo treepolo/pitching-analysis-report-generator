@@ -214,6 +214,29 @@ test('generator: videos of a closed project leave nothing behind', { skip }, asy
   assert.deepEqual(left, { canvas: null, active: false });
 });
 
+test('generator: a drag also works where a decoded picture cannot be copied', { skip }, async () => {
+  await page.run(openInGenerator, projects.fast);
+  const shown = await page.run(async () => {
+    const { card } = generator;
+    const timeline = card.querySelector('[data-frame-timeline]');
+    const [video] = card.querySelectorAll('[data-inline-video]');
+    const copy = window.createImageBitmap;
+    window.createImageBitmap = async () => { throw new Error('not here'); };
+    let pictures = 0;
+    const count = () => { pictures += 1; video.requestVideoFrameCallback(count); };
+    video.requestVideoFrameCallback(count);
+    for (let i = 0; i < 150; i += 1) {
+      if (i === 90) pictures = 0; // by now it has been over all of the video
+      timeline.value = String(Math.round(120 + 100 * Math.sin(i / 8)));
+      timeline.dispatchEvent(new Event('input', { bubbles: true }));
+      await sleep(16);
+    }
+    window.createImageBitmap = copy;
+    return pictures;
+  });
+  assert.ok(shown > 25, `${shown} pictures for 60 movements`);
+});
+
 test('generator: beside a dragged video, the others neither decode nor redraw', { skip }, async () => {
   await page.run(async (id) => {
     await openProject(id);
