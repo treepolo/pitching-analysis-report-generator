@@ -16,6 +16,8 @@
  */
 function directVideoFactory() {
   const EDGE_SECONDS = 0.0002;
+  // Frames between the finger and the picture from which on it is not following.
+  const FAR = 12;
   const PLAYER = '[data-native-frame-player-block],[data-inline-video-block]'; // report, generator
   // iPhones and iPads end a page that takes too much memory, without a warning.
   // Elsewhere only Chromium tells how much there is.
@@ -332,6 +334,7 @@ function directVideoFactory() {
         held: new Map(), // decoded frames waiting for their moment
         previews: new Map(), // small pictures around the finger
         filled: new Set(), // groups whose previews are complete
+        glanced: new Set(), // groups whose first picture was asked for by itself
         strained: false, // the decoder cannot keep up with this speed
         steps: new Set(), // the moments of fast playback that have a preview
         asked: new Set(), // those on their way out of the decoder
@@ -351,7 +354,7 @@ function directVideoFactory() {
       this.sides = sides;
       this.budget = Math.min(MOST_PREVIEW_BYTES, PREVIEW_BYTES / sides);
       this.stride = Math.max(IS_SMALL && sides > 1 ? 2 : 1, Math.floor(table.frames.length / 450));
-      this.dragPictures = 2.3 * Math.ceil(longest / this.stride);
+      this.dragPictures = Math.max(2.3 * Math.ceil(longest / this.stride), Math.min(60, table.groups.length));
       this.sizePreviews(this.dragPictures);
       for (const entry of this.callbacks.values()) this.cancelNative?.(entry);
       this.active = true;
@@ -737,8 +740,10 @@ function directVideoFactory() {
         this.showTarget();
         if (this.dragging() && !this.strained) void this.preview(frame, picture);
         else picture.close();
-      } else if (this.dragging() && !this.strained) void this.preview(frame, picture);
-      else if (frame > this.target && frame <= this.target + 6) this.hold(frame, picture);
+      } else if (this.dragging() && !this.strained) {
+        if (this.isFirst(frame) && Math.abs(frame - this.target) < Math.abs(this.drawn - this.target)) this.draw(picture, frame, false);
+        void this.preview(frame, picture);
+      } else if (frame > this.target && frame <= this.target + 6) this.hold(frame, picture);
       else picture.close();
     }
 
@@ -814,6 +819,7 @@ function directVideoFactory() {
       this.previews.forEach((picture) => picture.close());
       this.previews.clear();
       this.filled.clear();
+      this.glanced.clear();
       this.steps.clear();
       this.asked.clear();
       this.generation += 1;
@@ -826,9 +832,23 @@ function directVideoFactory() {
 
     isHurried() { return this.speed > 0.15 && now() - this.movedAt < 120; }
 
+    isFirst(frame) { return this.table.groups[this.table.frames[frame].sample.group][0].frame === frame; }
+
+    // A finger far from the picture on screen comes past whole groups. Decoding one
+    // takes longer than that, but its first picture can be had by itself.
+    glance(group) {
+      const { groups } = this.table;
+      const sample = groups[group]?.[0];
+      if (!sample || sample.frame < 0 || this.filled.has(group) || this.previews.has(sample.frame)) return null;
+      if (this.expected?.has(sample)) return { flush: true }; // it keeps pictures until told
+      return this.glanced.has(group) ? null : { frame: sample.frame, alone: true, glance: group };
+    }
+
     // Ahead of a fast finger, a few pictures on the way are enough.
     isWorthKeeping(frame) {
-      if (frame % this.stride !== 0 || this.previews.has(frame)) return false;
+      if (this.previews.has(frame)) return false;
+      if (this.isFirst(frame)) return true;
+      if (frame % this.stride !== 0) return false;
       const distance = Math.abs(frame - this.target) / this.stride;
       const isBehind = this.direction > 0 && frame < this.target;
       if (distance <= 3 || !(isBehind || this.isHurried())) return true;
@@ -882,6 +902,7 @@ function directVideoFactory() {
         this.previews.delete(farthest);
         this.steps.delete(this.stepAt(farthest));
         this.filled.delete(this.table.frames[farthest].sample.group);
+        if (this.isFirst(farthest)) this.glanced.delete(this.table.frames[farthest].sample.group);
       }
     }
 
@@ -919,6 +940,14 @@ function directVideoFactory() {
       // The right picture in preview quality can wait a little for its full one.
       const resting = now() - this.movedAt > (this.drawn === this.target ? 350 : 120);
       if (resting && !arrived) return { frame: this.target };
+      if (Math.abs(this.drawn - this.target) > FAR) {
+        const job = this.glance(group);
+        if (job) return job;
+      }
+      // How far the finger gets while a group is decoded.
+      if (this.isHurried() && this.speed * 150 > groups[group].length) {
+        return this.glance(group + this.direction) || this.glance(group + 2 * this.direction) || { wait: true };
+      }
       for (const candidate of [group, group + this.direction]) {
         if (groups[candidate] && !this.filled.has(candidate)) return { group: candidate };
       }
@@ -989,7 +1018,7 @@ function directVideoFactory() {
           continue;
         }
         const { decoder } = this;
-        if (job.wait && this.strained && this.asked.size > 0 && this.next !== null) {
+        if (job.flush || (job.wait && this.strained && this.asked.size > 0 && this.next !== null)) {
           await this.finishDecoding(); // it keeps the last pictures until told
           continue;
         }
@@ -1019,12 +1048,12 @@ function directVideoFactory() {
           }
           if (this.next >= samples.length) { await this.finishDecoding(); continue; }
           const sample = samples[this.next];
-          if (this.loadedGroup !== sample.group) {
-            const members = groups[sample.group];
+          if (this.loadedGroup !== sample.group && !(job.glance !== undefined && this.loaded && this.loadedFrom === sample.at)) {
+            const members = job.glance === undefined ? groups[sample.group] : [sample];
             const from = Math.min(...members.map(({ at }) => at));
             const bytes = await this.blob.slice(from, Math.max(...members.map(({ at, size }) => at + size))).arrayBuffer();
             if (this.decoder !== decoder) continue;
-            Object.assign(this, { loadedGroup: sample.group, loadedFrom: from, loaded: new Uint8Array(bytes) });
+            Object.assign(this, { loadedGroup: job.glance === undefined ? sample.group : -1, loadedFrom: from, loaded: new Uint8Array(bytes) });
             continue;
           }
           const at = sample.at - this.loadedFrom;
@@ -1036,6 +1065,7 @@ function directVideoFactory() {
             data: this.loaded.subarray(at, at + sample.size),
           }));
           this.next += 1;
+          if (job.glance !== undefined) { this.glanced.add(job.glance); continue; }
           if (sample === groups[sample.group][0]) this.filling = this.dragging() ? sample.group : -1;
           if (this.filling === sample.group && samples[this.next]?.group !== sample.group) this.filled.add(sample.group);
         } catch (error) {

@@ -314,6 +314,42 @@ test('player: two compared videos keep how they are lined up', { skip }, async (
   assert.deepEqual((await second.run(settledNow)).pictures, pictures);
 });
 
+test('player: in a long video a fast drag shows a picture of every part it passes, not the parts themselves', { skip: needsFfmpeg }, async () => {
+  const part = await longVideo();
+  const file = path.join(path.dirname(part), 'long.mp4');
+  assert.equal(spawnSync('ffmpeg', ['-v', 'error', '-y', '-stream_loop', '9', '-i', part, '-c', 'copy', file]).status, 0);
+  const page = await openPlayer([file]);
+  await page.key('Space');
+  const seen = await page.run(async () => {
+    await settled();
+    await sleep(300);
+    const [video] = videos;
+    const timeline = document.querySelector('[data-frame-timeline]');
+    let decoded = 0;
+    const { decode } = VideoDecoder.prototype;
+    VideoDecoder.prototype.decode = function count(chunk) { decoded += 1; return decode.call(this, chunk); };
+    const pictures = new Set();
+    const note = (_now, { mediaTime }) => { pictures.add(mediaTime); video.requestVideoFrameCallback(note); };
+    video.requestVideoFrameCallback(note);
+    const last = Number(timeline.max);
+    timeline.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 1 }));
+    for (let i = 1; i <= 90; i += 1) {
+      timeline.value = String(Math.round(last * 0.9 * i / 90));
+      timeline.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise(requestAnimationFrame);
+    }
+    const passed = { pictures: pictures.size, decoded };
+    timeline.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1 }));
+    await settled();
+    VideoDecoder.prototype.decode = decode;
+    return { ...passed, target: Number(timeline.value), label: shown().label, time: video.currentTime };
+  });
+  assert.ok(seen.pictures >= 15, `${seen.pictures} pictures`);
+  assert.ok(seen.decoded < seen.pictures * 4, `${seen.decoded} decoded for ${seen.pictures} pictures`);
+  assert.equal(seen.label, seen.target);
+  assert.equal(Math.floor(seen.time * 30), seen.target);
+});
+
 let longFile = null;
 function longVideo() {
   longFile ??= (async () => {
