@@ -1,0 +1,10 @@
+'use strict';
+
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
+
+contextBridge.exposeInMainWorld('player', {
+  // With "beside", the video is shown next to the one that is open.
+  choose: (beside) => ipcRenderer.invoke('choose', Boolean(beside)),
+  drop: (files) => ipcRenderer.invoke('drop', [...files].map((file) => webUtils.getPathForFile(file)).filter(Boolean)),
+  alone: () => ipcRenderer.invoke('alone'),
+});

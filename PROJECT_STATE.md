@@ -27,6 +27,8 @@ Updated: 2026-12-27
 - Export pipeline 已收斂為單一 `src/export/exporter.js` orchestration owner；`tree-polo-package.js` 只負責檔名，`report-renderer.js`（頁面）、`report-blocks.js`（影片與圖片）、`report-text.js`（文字排版）、`report-design.js` 與 `report-design/`（樣式、照片、字型）、layout validator、ZIP 各自維持單一責任。舊 branded/refined/canonical exporter wrapper 與 `main-entry.js` monkey-patch 已退出 production tree。
 - 匯出只攜帶報告區塊實際引用的媒體，保留來源檔案，標題字型、照片與 logo 內嵌在 HTML 內，並提供 folder／ZIP parity、路徑 containment、symlink 防護與原子化復原。
 
+- `player/` 是獨立的 Windows 影片播放器「TREEPOLO Player」（`install-player.bat` 安裝到目前使用者並登記為可選的預設播放器）。它直接載入 `src/export/` 的報告播放器，不另存一份；`player-ui.js` 只加上播放器軟體需要的部分：開檔、聲音、5 秒跳轉、區段重播、N 幀步進、雙影片對齊、畫面調整、全螢幕與快捷鍵。左右鍵在這裡是 5 秒，單幀改為 Shift＋左右鍵或 `,` `.`。產生器的逐幀標註不在其中。可開啟 Chromium 支援的格式（MP4、MOV、M4V、WebM、MKV）；Windows 上的安裝與預設登記尚待實機驗收。
+
 ## Deliberate boundaries
 
 - AI 判讀／寫作、登入、CRM、雲端同步、付款、學生互動、醫療診斷與 telemetry 不在目前範圍。

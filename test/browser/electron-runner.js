@@ -49,6 +49,14 @@ const commands = {
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
   },
+  // The player opens its window by itself (see below).
+  async openPlayer() {
+    for (;;) {
+      const window = BrowserWindow.getAllWindows()[0];
+      if (window && !window.webContents.isLoading() && window.webContents.getURL()) return track(window);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  },
   evaluate: ({ id, code }) => windows.get(id).webContents.executeJavaScript(code, true),
   // Real mouse and keyboard input, unlike events dispatched in the page.
   async input({ id, events }) {
@@ -77,6 +85,9 @@ const commands = {
     windows.delete(id);
   },
 };
+
+// The player has to be there before Electron is ready.
+if (process.env.TEST_PLAYER) require('../../player/main');
 
 app.whenReady().then(() => {
   process.on('message', async ({ requestId, command, payload }) => {

@@ -1,0 +1,194 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const { spawnSync } = require('node:child_process');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const test = require('node:test');
+const { FIXTURES, createTestTemp, skip, startElectron } = require('./harness');
+
+const roots = [];
+const started = [];
+test.after(async () => {
+  await Promise.all(started.map((electron) => electron.stop()));
+  await Promise.all(roots.map((root) => fs.rm(root, { recursive: true, force: true, maxRetries: 10 })));
+});
+
+async function openPlayer(files) {
+  const root = await createTestTemp('browser-player-');
+  roots.push(root);
+  const electron = await startElectron(root, { TEST_PLAYER: '1' }, files);
+  started.push(electron);
+  const page = await electron.openPlayer();
+  const key = (keyCode, modifiers = []) => page.input(['keyDown', 'keyUp'].map((type) => ({ type, keyCode, modifiers })));
+  await page.run(async () => {
+    const block = document.querySelector('[data-native-frame-player-block]');
+    if (!block) return;
+    const toggle = document.querySelector('[data-frame-action=toggle]');
+    globalThis.videos = [...block.querySelectorAll('video')];
+    globalThis.playing = () => toggle.getAttribute('aria-pressed') === 'true';
+    globalThis.settled = async () => {
+      await until(() => !toggle.disabled && videos.every((video) => !video.seeking), 'the player to settle');
+      await sleep(80);
+    };
+    globalThis.shown = () => ({
+      label: Number(document.querySelector('[data-frame-current] b').textContent) - 1, pictures: videos.map(pictureOf), playing: playing(),
+    });
+    await until(playing, 'playback to start by itself');
+  });
+  return { ...page, key };
+}
+const needsFfmpeg = skip || (spawnSync('ffmpeg', ['-version']).status !== 0 && 'ffmpeg is not installed: jumps and sound are NOT tested');
+const fixture = (name) => path.join(FIXTURES, name);
+
+test('player: a video starts by itself, and every key does its part', { skip }, async () => {
+  const page = await openPlayer([fixture('cfr-30.mp4')]);
+  assert.equal(await page.run(() => videos[0].directVideo), true);
+  await page.key('Space');
+  await page.run(async () => { await settled(); });
+  const start = await page.run(shownNow);
+  assert.equal(start.playing, false);
+  assert.deepEqual(start.pictures, [start.label]);
+
+  // Back to the first frame, then one at a time.
+  await page.key('Left');
+  assert.deepEqual(await page.run(settledNow), { label: 0, pictures: [0], playing: false });
+  await page.key('.');
+  await page.key('Right', ['shift']);
+  assert.deepEqual(await page.run(settledNow), { label: 2, pictures: [2], playing: false });
+  await page.key(',');
+  assert.deepEqual(await page.run(settledNow), { label: 1, pictures: [1], playing: false });
+  await page.run(() => { const step = document.querySelector('#step'); step.value = '7'; step.dispatchEvent(new Event('change')); });
+  await page.key('d');
+  assert.deepEqual(await page.run(settledNow), { label: 8, pictures: [8], playing: false });
+  await page.key('a');
+  assert.deepEqual(await page.run(settledNow), { label: 1, pictures: [1], playing: false });
+
+  const volume = await page.run(() => document.querySelector('#volume').value);
+  await page.key('Up');
+  await page.key('m');
+  assert.deepEqual(await page.run(() => [document.querySelector('#volume').value, localStorage.getItem('muted')]), [String(Number(volume) + 5), '1']);
+  await page.key('f');
+  await page.run(() => until(() => document.fullscreenElement, 'full screen'));
+  await page.key('f');
+  await page.run(() => until(() => !document.fullscreenElement, 'the window'));
+});
+
+function shownNow() { return shown(); }
+async function settledNow() { await settled(); return shown(); }
+
+test('player: five seconds on and back, playing or not', { skip: needsFfmpeg }, async () => {
+  const page = await openPlayer([await longVideo()]);
+  const at = () => page.run(() => videos[0].currentTime);
+  const before = await at();
+  await page.key('Right');
+  await page.key('Right');
+  const after = await at();
+  assert.ok(after - before > 9.9 && after - before < 11.5, `${before} to ${after}`);
+  assert.equal(await page.run(async () => { await sleep(400); return playing(); }), true);
+  assert.ok(await at() > after);
+  await page.key('Space');
+  await page.run(settledNow);
+  const paused = await at();
+  await page.key('Left');
+  const { playing } = await page.run(settledNow);
+  assert.equal(playing, false);
+  assert.ok(Math.abs(paused - await at() - 5) < 0.05);
+  await page.key('Left');
+  await page.key('Left');
+  await page.key('Left');
+  await page.run(settledNow);
+  assert.ok(await at() < 0.05);
+});
+
+test('player: the sound goes with the picture, also after a jump and at another speed', { skip: needsFfmpeg }, async () => {
+  const page = await openPlayer([await longVideo()]);
+  const gap = async (wait) => page.run(async (milliseconds) => {
+    await sleep(milliseconds);
+    const sound = document.querySelector('audio');
+    return { gap: Math.abs(sound.currentTime - videos[0].currentTime), playing: !sound.paused, rate: sound.playbackRate };
+  }, wait);
+  const first = await gap(1500);
+  assert.equal(first.playing, true);
+  assert.ok(first.gap < 0.08, `${first.gap}s apart`);
+  await page.key('Right');
+  const jumped = await gap(1500);
+  assert.ok(jumped.playing && jumped.gap < 0.08, `${jumped.gap}s apart after a jump`);
+  await page.run(() => { const rate = document.querySelector('[data-frame-rate-input]'); rate.value = '0.5'; rate.dispatchEvent(new Event('input', { bubbles: true })); });
+  const slow = await gap(1500);
+  assert.ok(slow.playing && slow.gap < 0.08 && Math.abs(slow.rate - 0.5) < 0.05, JSON.stringify(slow));
+  await page.key('Space');
+  assert.equal((await gap(300)).playing, false);
+});
+
+test('player: a part repeats, and the picture settings change the picture', { skip }, async () => {
+  const page = await openPlayer([fixture('cfr-30.mp4')]);
+  await page.key('Space');
+  await page.key('Left');
+  await page.run(async () => { await settled(); document.querySelector('#step').value = '10'; });
+  await page.key('d');
+  await page.run(settledNow);
+  await page.key('[');
+  await page.key('d');
+  await page.run(settledNow);
+  await page.key(']');
+  await page.key('Space');
+  const seen = await page.run(async () => {
+    const pictures = [];
+    const begun = performance.now();
+    while (performance.now() - begun < 1800) { pictures.push(pictureOf(videos[0])); await new Promise(requestAnimationFrame); }
+    return pictures.slice(5);
+  });
+  assert.ok(Math.min(...seen) >= 10 && Math.max(...seen) <= 21, `${Math.min(...seen)}-${Math.max(...seen)}`);
+  assert.ok(seen.filter((frame, i) => frame < seen[i - 1]).length >= 2);
+
+  const filter = () => getComputedStyle(document.querySelector('[data-direct-picture]')).filter;
+  assert.equal(await page.run(filter), 'none');
+  await page.run(() => { const shadows = document.querySelector('[data-tone=shadows]'); shadows.value = '60'; shadows.dispatchEvent(new Event('input')); });
+  assert.match(await page.run(filter), /tone-curve/u);
+  await page.run(() => document.querySelector('[data-do=reset-tone]').click());
+  assert.equal(await page.run(filter), 'none');
+});
+
+test('player: two videos run together and can be lined up', { skip }, async () => {
+  const page = await openPlayer([fixture('cfr-30.mp4'), fixture('cfr-30.mp4')]);
+  await page.key('Space');
+  await page.key('Left');
+  assert.deepEqual(await page.run(settledNow), { label: 0, pictures: [0, 0], playing: false });
+  await page.run(async () => {
+    for (let i = 0; i < 3; i += 1) { document.querySelectorAll('[data-do=later]')[1].click(); await sleep(50); await settled(); }
+  });
+  assert.deepEqual((await page.run(settledNow)).pictures, [0, 3]);
+  await page.key('.');
+  assert.deepEqual((await page.run(settledNow)).pictures, [1, 4]);
+  await page.key('Space');
+  await page.run(async () => { await until(playing, 'both to play'); await sleep(300); });
+  await page.key('Space');
+  const { pictures } = await page.run(settledNow);
+  assert.equal(pictures[1] - pictures[0], 3);
+});
+
+test('player: what the decoder does not know is left to the browser', { skip }, async () => {
+  const page = await openPlayer([fixture('unknown-timing.webm')]);
+  assert.equal(await page.run(() => Boolean(videos[0].directVideo)), false);
+  assert.ok(await page.run(async () => { const from = videos[0].currentTime; await sleep(400); return videos[0].currentTime !== from; }));
+});
+
+test('player: without a video it asks for one', { skip }, async () => {
+  const page = await openPlayer([]);
+  assert.match(await page.run(() => document.body.textContent), /把影片拖進來/u);
+});
+
+let longFile = null;
+function longVideo() {
+  longFile ??= (async () => {
+    const root = await createTestTemp('browser-player-video-');
+    roots.push(root);
+    const file = path.join(root, '有聲音 #1 100%.mp4');
+    const { status, stderr } = spawnSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=640x360:rate=30:duration=30', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=30',
+      '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-g', '60', '-c:a', 'aac', '-shortest', file]);
+    assert.equal(status, 0, String(stderr));
+    return file;
+  })();
+  return longFile;
+}

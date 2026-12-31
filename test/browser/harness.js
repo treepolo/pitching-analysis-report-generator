@@ -52,11 +52,12 @@ function installProbe() {
   };
 }
 
-async function startElectron(root, environment = {}) {
+async function startElectron(root, environment = {}, files = []) {
   const child = spawn(electronPath(), [
     path.join(__dirname, 'electron-runner.js'),
     `--user-data-dir=${path.join(root, 'electron')}`,
     '--no-sandbox',
+    ...files,
   ], { env: { ...process.env, ...environment }, stdio: ['ignore', 'ignore', 'pipe', 'ipc'] });
   const pending = new Map();
   let errors = '';
@@ -89,6 +90,7 @@ async function startElectron(root, environment = {}) {
   };
   return {
     openReport: async (file, options = {}) => pageFor(await call('openReport', { url: pathToFileURL(file).href, ...options })),
+    openPlayer: async () => pageFor(await call('openPlayer')),
     openGenerator: async () => pageFor(await call('openGenerator')),
     revealed: () => call('revealed'),
     stop: () => new Promise((resolve) => {
