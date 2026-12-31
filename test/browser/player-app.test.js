@@ -54,7 +54,8 @@ test('player: a video starts by itself, and every key does its part', { skip }, 
   await page.key('Left');
   assert.deepEqual(await page.run(settledNow), { label: 0, pictures: [0], playing: false });
   await page.key('.');
-  await page.key('Right', ['shift']);
+  await page.key('Right', ['shift']); // nothing
+  await page.key('.');
   assert.deepEqual(await page.run(settledNow), { label: 2, pictures: [2], playing: false });
   await page.key(',');
   assert.deepEqual(await page.run(settledNow), { label: 1, pictures: [1], playing: false });

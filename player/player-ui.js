@@ -292,15 +292,17 @@
     KeyM: mute,
     KeyF: full,
   };
-  // Before the player's own keys: space, and with Shift the arrows for one frame.
+  // Before the player's own keys, of which only the space bar is left: its arrows
+  // go by one frame, here that is for the comma and the full stop.
   window.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') { flip(''); document.activeElement?.blur(); return; }
     if (event.key === 'Enter' && isTyping(event.target)) { event.target.blur(); return; }
     if (event.ctrlKey && event.code === 'KeyO') { void player.choose(); return; }
     if (event.ctrlKey || event.metaKey || event.altKey || isTyping(event.target)) return;
-    if (event.shiftKey || !keys[event.code]) return;
+    if (!keys[event.code]) return;
     event.preventDefault();
     event.stopImmediatePropagation();
+    if (event.shiftKey) return;
     if (event.repeat && ['KeyM', 'KeyF'].includes(event.code)) return;
     keys[event.code]();
   }, true);
