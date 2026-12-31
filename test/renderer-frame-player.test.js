@@ -150,8 +150,6 @@ test('keyboard stepping is one exact frame and playback uses video clock/rate', 
   assert.match(renderer, /function syncFramePlayerProgress\(card, block, side, video\)/u);
   assert.match(renderer, /\['loadeddata', 'canplay', 'playing'\]/u);
   assert.match(renderer, /hideFramePlayerPlaceholder\(video\)/u);
-  assert.match(renderer, /function resetFramePlayerRate\(card\)/u);
-  assert.match(renderer, /播放速度已重置為 1\.00 倍/u);
   const step = functionSlice(renderer, 'async function stepFramePlayer(', 'function handleFramePlayerEvent(');
   assert.match(step, /影片尚未準備，無法定位影格/u);
 });

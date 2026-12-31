@@ -36,7 +36,7 @@ const KEYS = [
 
 const panels = () => `
 <aside id="tone" class="panel" hidden aria-label="畫面調整"><h2>畫面調整</h2>${TONES.map(([name, label, min, max, step]) => (
-    `<label>${label}<output>0</output><input type="range" data-tone="${name}" min="${min}" max="${max}" step="${step}" value="0" title="連點兩下還原"></label>`)).join('')}
+    `<label>${label}<output>0</output><input type="range" data-tone="${name}" min="${min}" max="${max}" step="${step}" value="0" title="連點兩下圓點還原"></label>`)).join('')}
 <button type="button" data-do="reset-tone">全部還原</button></aside>
 <aside id="keys" class="panel" hidden aria-label="快捷鍵"><h2>快捷鍵</h2><dl>${KEYS.map(([key, use]) => `<dt>${key}</dt><dd>${use}</dd>`).join('')}</dl></aside>
 <svg width="0" height="0" aria-hidden="true"><filter id="tone-curve" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB"><feComponentTransfer>${
@@ -55,8 +55,8 @@ function renderPlayer(videos) {
   return renderMedia(block, assets).replace(/(<video [^>]*?) muted( [^>]*?) src="/gu, (_match, start, rest) => {
     side += 1;
     return `${start}${rest} data-size="${videos[side - 1].size}" data-source="`;
-  // Here a double click on the slider does that.
-  }).replace(/<button [^>]*data-frame-action="reset-rate".*?<\/button>/u, '').replace(' data-frame-rate ', '$&title="連點兩下恢復 1 倍" ');
+  // Here two clicks on the slider's handle do that.
+  }).replace(/<button [^>]*data-frame-action="reset-rate".*?<\/button>/u, '').replace(' data-frame-rate ', '$&title="連點兩下圓點，恢復 1 倍" ');
 }
 
 function renderPage(videos) {
@@ -70,7 +70,7 @@ function renderPage(videos) {
 <title>${escapeHtml(names ? `${names} - ${APP_NAME}` : APP_NAME)}</title>
 <link rel="stylesheet" href="/shared.css"><link rel="stylesheet" href="/player.css"></head>
 <body>${body}<div id="note" role="status" hidden></div>
-${videos.length > 0 ? '<script src="/core.js"></script><script src="/media-file.js"></script><script src="/tone.js"></script>' : ''}<script src="/player-ui.js"></script></body></html>`;
+${videos.length > 0 ? '<script src="/core.js"></script><script src="/media-file.js"></script><script src="/slider-reset.js"></script><script src="/tone.js"></script>' : ''}<script src="/player-ui.js"></script></body></html>`;
 }
 
 const file = (type, ...parts) => ({ type, body: () => fs.readFileSync(path.join(...parts)) });
@@ -79,6 +79,7 @@ const STYLE = 'text/css; charset=utf-8';
 const PARTS = Object.freeze({
   '/core.js': { type: SCRIPT, body: () => `${renderDirectVideoScript('video[data-player-video]')}\n${renderNativeFramePlayerScript()}` },
   '/media-file.js': file(SCRIPT, SOURCE, 'media-file.js'),
+  '/slider-reset.js': file(SCRIPT, SOURCE, 'slider-reset.js'),
   '/tone.js': file(SCRIPT, __dirname, 'tone.js'),
   '/player-ui.js': file(SCRIPT, __dirname, 'player-ui.js'),
   '/shared.css': file(STYLE, DESIGN, 'shared.css'),

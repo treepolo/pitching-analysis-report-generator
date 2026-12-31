@@ -211,22 +211,36 @@ test('player: a double click on a picture setting resets it, full screen has the
   }, selector);
   const click = ({ x, y }, clickCount) => page.input(['mouseDown', 'mouseUp'].map((type) => ({ type, x, y, button: 'left', clickCount })));
   await page.run(() => document.querySelector('[data-do=tone]').click());
-  const thumb = await at('[data-tone=brightness]');
-  const value = () => page.run(() => document.querySelector('[data-tone=brightness]').value);
-  await click(thumb, 1);
-  assert.ok(Number(await value()) > 30);
-  await click(thumb, 2);
-  await page.run(() => sleep(50));
-  assert.equal(await value(), '0');
-
   // The speed's slider does the same, so there is no button for it.
   assert.equal(await page.run(() => document.querySelector('[data-frame-action="reset-rate"]')), null);
-  const speed = () => page.run(async () => { await sleep(80); return document.querySelector('[data-frame-rate-input]').value; });
-  const slider = await at('[data-frame-rate]');
-  await click(slider, 1);
-  assert.ok(Number(await speed()) > 2);
-  await click(slider, 2);
-  assert.equal(await speed(), '1');
+  for (const name of ['[data-tone=brightness]', '[data-frame-rate]']) {
+    const value = () => page.run(async (selector) => { await sleep(60); return Number(document.querySelector(selector).value); }, name);
+    const far = await at(name);
+    const middle = { ...far, x: Math.round(far.x - far.width * 0.25) };
+    const event = (type, { x, y }, clickCount, modifiers = []) => ({ type, x, y, button: 'left', clickCount, modifiers });
+
+    // Beside the handle a click brings it there, however fast the next one comes.
+    await click(far, 1);
+    const there = await value();
+    assert.ok(there > 0);
+    await click(far, 2);
+    assert.equal(await value(), there, `${name}: two clicks beside the handle`);
+
+    // On the handle two clicks reset, already when the second one goes down, and a third does no harm.
+    await click(far, 1);
+    await page.input([event('mouseDown', far, 2)]);
+    assert.equal(await value(), 0, `${name}: two clicks on the handle`);
+    await page.input([event('mouseUp', far, 2)]);
+    await click(far, 3);
+    assert.equal(await value(), 0, `${name}: a third click`);
+
+    // Letting go and taking hold again at once is a drag, not a reset.
+    await page.input([event('mouseDown', middle, 1), event('mouseMove', { ...middle, x: middle.x + 20 }, 0, ['leftButtonDown']), event('mouseMove', { ...middle, x: middle.x + 2 }, 0, ['leftButtonDown']), event('mouseMove', { ...middle, x: middle.x + 12 }, 0, ['leftButtonDown']), event('mouseUp', { ...middle, x: middle.x + 12 }, 1)]);
+    const dragged = await value();
+    assert.ok(dragged > 0);
+    await page.input([event('mouseDown', { ...middle, x: middle.x + 12 }, 2), event('mouseMove', { ...middle, x: middle.x + 40 }, 0, ['leftButtonDown']), event('mouseUp', { ...middle, x: middle.x + 40 }, 2)]);
+    assert.ok(await value() > dragged, `${name}: taken hold of again`);
+  }
 
   assert.equal((await at('#window')).width, 0);
   await page.key('f');

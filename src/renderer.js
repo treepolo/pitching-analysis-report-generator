@@ -1142,7 +1142,7 @@ function renderFramePlayerControls(label, { shared = false, block = null } = {})
         </div>
         <div class="inline-frame-rate-row" data-frame-rate-row>
           <input class="inline-frame-rate-input" data-frame-rate-input type="number" min="${PLAYBACK_RATE_MIN}" max="${PLAYBACK_RATE_MAX}" step="any" value="1" disabled aria-label="${escapedLabel}播放速度數值" />
-          <input class="inline-frame-rate-slider" data-frame-rate type="range" min="${PLAYBACK_RATE_SLIDER_MIN}" max="${PLAYBACK_RATE_SLIDER_MAX}" step="any" value="0" disabled aria-label="${escapedLabel}播放速度控制條" title="連點兩下恢復 1 倍" />
+          <input class="inline-frame-rate-slider" data-frame-rate type="range" min="${PLAYBACK_RATE_SLIDER_MIN}" max="${PLAYBACK_RATE_SLIDER_MAX}" step="any" value="0" disabled aria-label="${escapedLabel}播放速度控制條" title="連點兩下圓點，恢復 1 倍" />
         </div>
         ${shared ? `<div class="inline-frame-sync-row"><button class="button button-quiet" type="button" data-frame-action="sync" disabled>同步</button><output data-frame-sync-info>尚未設定同步點</output></div>
         <div class="inline-frame-common-row" data-frame-common-row>
@@ -2597,14 +2597,6 @@ async function stepFramePlayer(card, direction) {
   await seekFramePlayerIndex(card, target, { exact: true });
 }
 
-function resetFramePlayerRate(card) {
-  const entry = blockForEditorCard(card);
-  const block = entry.block;
-  const runtime = framePlayerRuntimeForCard(card);
-  if (!block || framePlayerFrameCount(block, runtime, card) <= 0) return;
-  applyFramePlayerRate(card, PLAYBACK_RATE_DEFAULT);
-  setFramePlayerStatus(card, '播放速度已重置為 1.00 倍。', 'loaded');
-}
 
 function videosFor(card, block) {
   return framePlayerSides(block, card)
@@ -3876,9 +3868,7 @@ elements.addEditorComparisonVideo?.addEventListener('click', () => addComparison
 elements.blockCanvas?.addEventListener('input', handleBlockEditorEvent);
 elements.blockCanvas?.addEventListener('change', handleBlockEditorEvent);
 elements.blockCanvas?.addEventListener('click', handleBlockEditorEvent);
-elements.blockCanvas?.addEventListener('dblclick', ({ target }) => {
-  if (target.matches('[data-frame-rate]')) resetFramePlayerRate(target.closest('[data-frame-player]'));
-});
+window.pitchingSliderReset.watchSliderReset(document, '[data-frame-rate]');
 elements.blockCanvas?.addEventListener('pointerdown', handleBlockEditorEvent);
 elements.blockCanvas?.addEventListener('pointermove', handleBlockEditorEvent);
 elements.blockCanvas?.addEventListener('pointerup', handleBlockEditorEvent);

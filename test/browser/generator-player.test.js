@@ -504,6 +504,7 @@ for (const project of ['fast', 'compared']) {
     const rate = () => page.run(async () => { await sleep(80); return framePlayerRuntimeForCard(generator.card).playbackRate; });
     await page.input(press(point));
     assert.ok(await rate() > 2);
+    await page.input(press(point));
     await page.input(press(point).map((event) => ({ ...event, clickCount: 2 })));
     assert.equal(await rate(), 1);
   });

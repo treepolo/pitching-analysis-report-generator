@@ -232,7 +232,6 @@
   for (const input of tones) {
     input.value = String(earlier[input.dataset.tone] ?? 0);
     input.addEventListener('input', showTone);
-    input.addEventListener('dblclick', () => { input.value = '0'; showTone(); });
   }
   showTone();
 
@@ -284,12 +283,7 @@
       else actions().toggle();
     }
   });
-  const rateSlider = $('[data-frame-rate]', controls);
-  rateSlider.addEventListener('dblclick', () => {
-    rateSlider.value = '0'; // the exponent
-    for (const type of ['input', 'change']) rateSlider.dispatchEvent(new Event(type, { bubbles: true }));
-    note('1 倍速');
-  });
+  window.pitchingSliderReset.watchSliderReset(document, '[data-tone], [data-frame-rate]');
   document.addEventListener('dblclick', (event) => { if (event.target.closest('[data-frame-surface]')) void full(); });
 
   const keys = {
