@@ -24,11 +24,11 @@ function track(window) {
 }
 
 const commands = {
-  async openReport({ url, userAgent }) {
+  async openReport({ url, userAgent, width = 1100, height = 900 }) {
     const window = new BrowserWindow({
       show: false,
-      width: 1100,
-      height: 900,
+      width,
+      height,
       webPreferences: { offscreen: true, sandbox: true, contextIsolation: true },
     });
     if (userAgent) window.webContents.setUserAgent(userAgent);

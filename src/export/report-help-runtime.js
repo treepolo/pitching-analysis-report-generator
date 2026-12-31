@@ -6,13 +6,14 @@ const HELP_ITEMS = Object.freeze([
   ['3', '目前幀／總幀數', '顯示現在停在哪一幀，以及影片可查看的總幀數；教學標記會跟著播放進度上的目前位置移動。'],
   ['4', '播放進度拖桿', '拖曳到想看的位置；放開後會精確定位到該幀。'],
   ['5', '下一幀', '往後精確移動 1 幀。'],
-  ['6', '播放速度數值', '點一下直接輸入倍率，例如 8 或 0.5；支援從 1/64× 到 64×。'],
+  ['6', '播放速度數值', '點一下直接輸入倍率，例如 8 或 0.5；支援從 1/64× 到 64×。手機上先按「速度」才會出現。'],
   ['7', '播放速度拖桿', '連續調整播放速度；靠近整數倍與 1/2、1/4、1/8 等倍率時會自動對準。'],
   ['8', '重置速度', '立即回到 1.00×。'],
   ['9', '循環播放', '開啟後會在此影片／共同播放區間內重複播放。'],
   ['10', '上一標註幀', '跳到目前位置之前最近的一個標註幀；鍵盤 A 功能相同。'],
   ['11', '下一標註幀', '跳到目前位置之後最近的一個標註幀；鍵盤 D 功能相同。'],
   ['12', '標註顯示', '「點」控制標註點、「線」控制軌跡連線；各圖層勾選框可個別顯示或隱藏。'],
+  ['13', '畫面大小', '「全螢幕」讓影片鋪滿整個螢幕，再按一次離開；手機上另有「放大」，影片變大但仍留在文章裡。'],
 ]);
 
 function helpMarkup() {
@@ -73,13 +74,14 @@ function helpScript() {
     '[data-frame-current]',
     '[data-frame-timeline]',
     '[data-frame-action="next"]',
-    '[data-frame-rate-input]',
+    '[data-frame-rate-input], .speed',
     '[data-frame-rate]',
     '[data-frame-action="reset-rate"]',
     '[data-frame-loop], [data-frame-common-loop]',
     '[data-annotation-jump="previous"]',
     '[data-annotation-jump="next"]',
     '.report-annotation-controls',
+    '.size',
   ];
   const guides = guideCopy.map((guide, index) => ({ ...guide, selector: selectors[index] }));
 
@@ -176,6 +178,7 @@ function helpScript() {
       element.setAttribute('aria-hidden', 'true');
     });
     clone.querySelectorAll('.report-annotation-overlay').forEach((overlay) => overlay.remove());
+    clone.removeAttribute('data-view');
     clone.removeAttribute('aria-selected');
     clone.removeAttribute('tabindex');
     clone.dataset.frameSelected = 'false';

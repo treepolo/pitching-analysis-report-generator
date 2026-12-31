@@ -5,7 +5,7 @@ const test = require('node:test');
 const { createTimelinePress } = require('../src/timeline-press');
 
 const target = { value: '50', min: '0', max: '100', clientWidth: 200 };
-const mouse = (type, clientX, timeStamp = 0) => ({ type, clientX, timeStamp, target, button: 0, pointerType: 'mouse' });
+const mouse = (type, clientX, timeStamp = 0) => ({ type, clientX, clientY: 0, timeStamp, target, button: 0, pointerType: 'mouse' });
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 function player(isPlaying = true) {
@@ -69,4 +69,15 @@ test('a change that the slider reports late is still part of the click, one of t
     await settle();
     assert.equal(seen.resumed, resumed);
   }
+});
+
+test('a drag in any direction is no click: a player turned by a quarter has its timeline upright', async () => {
+  const { seen, press } = player();
+  press.track({ ...mouse('pointerdown', 10), clientY: 10 });
+  seen.playing = false;
+  press.track({ ...mouse('pointermove', 10), clientY: 60 });
+  press.track({ ...mouse('pointerup', 10), clientY: 60 });
+  press.follow(Promise.resolve(true));
+  await settle();
+  assert.equal(seen.resumed, 0);
 });

@@ -35,9 +35,9 @@ test('help modal blocks report playback shortcuts while it is open', () => {
 
 test('help content includes every control and shortcut explanation', () => {
   const markup = helpMarkup();
-  assert.equal(HELP_ITEMS.length, 12);
+  assert.equal(HELP_ITEMS.length, 13);
   assert.match(markup, /data-report-help-preview/u);
-  for (let number = 1; number <= 12; number += 1) {
+  for (let number = 1; number <= 13; number += 1) {
     assert.match(markup, new RegExp(`data-report-help-item="${number}"`, 'u'));
   }
   assert.match(markup, /上一標註幀/u);

@@ -12,7 +12,7 @@ const { escapeHtml, renderMedia } = require('./report-blocks');
 const design = require('./report-design');
 const { helpMarkup, helpScript } = require('./report-help-runtime');
 const { headingLines, renderText } = require('./report-text');
-const { LOCKED_VIEWPORT, iosRangeDragScript, mobileZoomLockScript } = require('./report-touch-runtime');
+const { LOCKED_VIEWPORT, rangeDragScript, mobileZoomLockScript } = require('./report-touch-runtime');
 
 const CLOSING = '希望我的洞察，能在閣下追求卓越的路上幫上忙。';
 const LINKS = [
@@ -75,8 +75,31 @@ function renderCycleCover(report, navigation, next) {
     + `${navigation}${next}</div>`;
 }
 
-function renderSection({ id, title, blocks }, byId) {
+function renderPairs(heading, pairs, rest) {
+  return pairs.map(({ figure, say }, index) => {
+    const text = [...say, ...(index === pairs.length - 1 ? rest : [])].join('');
+    return `<div class="pair wide${text ? '' : ' solo'}">${index === 0 ? heading : ''}${figure}${text ? `<div class="say">${text}</div>` : ''}</div>`;
+  }).join('');
+}
+
+// Without a video: the title beside its text, and pictures over the whole width.
+function renderRows(heading, parts) {
   const rows = [[]];
+  for (const part of parts) {
+    if (part.startsWith('<figure')) rows.push(part, []);
+    else rows.at(-1).push(part);
+  }
+  return rows.map((row, index) => {
+    if (typeof row === 'string') return row;
+    const column = row.length > 0 ? `<div class="col">${row.join('')}</div>` : '';
+    return (index === 0 && heading) || column ? `<div class="row">${index === 0 ? heading : ''}${column}</div>` : '';
+  }).join('');
+}
+
+function renderSection({ id, title, blocks }, byId) {
+  // The text before a video belongs to it; the last video also has the text after it.
+  const pairs = [];
+  let waiting = [];
   let started = false;
   let numbered = false;
   let media = false;
@@ -84,19 +107,23 @@ function renderSection({ id, title, blocks }, byId) {
     const figure = renderMedia(block, byId);
     if (figure) {
       media = true;
-      rows.push(figure, []);
+      if (block.type === 'image') waiting.push(figure);
+      else {
+        pairs.push({ figure, say: waiting });
+        waiting = [];
+      }
       continue;
     }
     let text = '';
     const close = () => {
-      if (text) rows.at(-1).push(`<div class="t${started ? '' : ' first'}">${text}</div>`);
+      if (text) waiting.push(`<div class="t${started ? '' : ' first'}">${text}</div>`);
       if (text) started = true;
       text = '';
     };
     for (const group of renderText(block)) {
       if (group.type === 'facts') {
         close();
-        rows.at(-1).push(group.html);
+        waiting.push(group.html);
         started = true;
       } else {
         if (group.type === 'ol') numbered = true;
@@ -112,13 +139,9 @@ function renderSection({ id, title, blocks }, byId) {
   // A title too long for one line wraps at a readable size instead of shrinking.
   const long = longest > 10;
   const heading = title
-    ? `<h2${long ? ' class="long"' : ''} style="--c:${Math.min(longest, 10)}">${lines.map((line) => `<span>${escapeHtml(line)}</span>`).join('')}</h2>`
+    ? `<h2${long ? ' class="long"' : ''}>${lines.map((line) => `<span>${escapeHtml(line)}</span>`).join('')}</h2>`
     : '';
-  const body = rows.map((row, index) => {
-    if (typeof row === 'string') return row;
-    const column = row.length > 0 ? `<div class="col">${row.join('')}</div>` : '';
-    return (index === 0 && heading) || column ? `<div class="row">${index === 0 ? heading : ''}${column}</div>` : '';
-  }).join('');
+  const body = pairs.length > 0 ? renderPairs(heading, pairs, waiting) : renderRows(heading, waiting);
   // A numbered list is what the player has to do: it gets the coloured page.
   return `<section id="${id}"${numbered && !media ? ' class="go"' : ''}>${body}</section>`;
 }
@@ -171,9 +194,9 @@ ${counted ? `<div id="ident" aria-hidden="true">${renderBrand()}</div>` : ''}${h
   const scripts = [
     `<script>\n${design.pageScript()}</script>`,
     // Before the player, so an open tutorial gets the keys first.
-    ...(hasPlayer ? [helpScript(), `<script>\n${renderDirectVideoScript(`video[${INLINE_VIDEO_SOURCE_ATTRIBUTE}]`)}\n</script>`, `<script>\n${renderNativeFramePlayerScript()}\n</script>`] : []),
+    ...(hasPlayer ? [helpScript(), `<script>\n${design.videoSizeScript()}</script>`, `<script>\n${renderDirectVideoScript(`video[${INLINE_VIDEO_SOURCE_ATTRIBUTE}]`)}\n</script>`, `<script>\n${renderNativeFramePlayerScript()}\n</script>`] : []),
     ...(annotations.length > 0 ? [annotationReaderScript(annotations), navigationScript(annotations)] : []),
-    ...(hasPlayer ? [iosRangeDragScript()] : []),
+    ...(hasPlayer ? [rangeDragScript()] : []),
     mobileZoomLockScript(),
   ].join('\n');
   const title = `${report.playerName} ${counted ? `${KIND_LABELS[report.kind]} 第 ${report.number} 次` : '投球分析報告'} by 小樹Polo`;

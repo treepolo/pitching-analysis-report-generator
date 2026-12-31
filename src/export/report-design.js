@@ -9,9 +9,9 @@ const { subsetHeadingFont } = require('./heading-font');
 const FOLDER = path.join(__dirname, 'report-design');
 const MEDIA_TYPES = { '.jpg': 'image/jpeg', '.png': 'image/png', '.woff2': 'font/woff2' };
 const DESIGNS = Object.freeze({
-  first: { styles: ['shared.css', 'first.css'], font: 'heading-serif', loadingTime: 3000, openingTime: 3900 },
-  mid: { styles: ['shared.css', 'cycle.css'], font: 'heading-sans', loadingTime: 2000, openingTime: 2450 },
-  monthly: { styles: ['shared.css', 'cycle.css', 'monthly.css'], font: 'heading-sans', loadingTime: 2000, openingTime: 3000 },
+  first: { styles: ['shared.css', 'first.css', 'videos.css'], font: 'heading-serif', loadingTime: 3000, openingTime: 3900 },
+  mid: { styles: ['shared.css', 'cycle.css', 'videos.css'], font: 'heading-sans', loadingTime: 2000, openingTime: 2450 },
+  monthly: { styles: ['shared.css', 'cycle.css', 'monthly.css', 'videos.css'], font: 'heading-sans', loadingTime: 2000, openingTime: 3000 },
 });
 
 const files = new Map();
@@ -34,5 +34,6 @@ module.exports = {
   loadingTime: (kind) => DESIGNS[kind].loadingTime,
   openingTime: (kind) => DESIGNS[kind].openingTime,
   pageScript: () => designFile('page.js'),
+  videoSizeScript: () => designFile('video-size.js'),
   renderStyles,
 };

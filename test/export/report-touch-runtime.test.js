@@ -4,23 +4,19 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const vm = require('node:vm');
 const {
-  iosRangeDragScript,
+  rangeDragScript,
   mobileZoomLockScript,
 } = require('../../src/export/report-touch-runtime');
 
-test('iOS report ranges derive drag values only from pointer X without changing hit geometry', () => {
-  const script = iosRangeDragScript();
+test('report sliders follow the finger without changing hit geometry', () => {
+  const script = rangeDragScript();
   assert.match(script, /iPad\|iPhone\|iPod/u);
   assert.match(script, /navigator\.maxTouchPoints/u);
-  const gateIndex = script.indexOf('if (!isIOSWebKit) return;');
-  const classIndex = script.indexOf("document.documentElement.classList.add('report-ios-webkit');");
-  const listenerIndex = script.indexOf("document.addEventListener('pointerdown'");
-  assert.ok(gateIndex >= 0 && classIndex > gateIndex && listenerIndex > classIndex);
+  // Elsewhere only in a player that the page has turned.
+  assert.match(script, /isIOSWebKit \|\| \(input\.closest\('\.turn'\) && event\.pointerType !== 'mouse'\)/u);
   assert.match(script, /data-frame-timeline/u);
   assert.match(script, /data-frame-rate/u);
-  assert.match(script, /valueFromClientX/u);
-  assert.match(script, /event\.clientX/u);
-  assert.doesNotMatch(script, /clientY/u);
+  assert.match(script, /valueFromPointer/u);
   assert.match(script, /setPointerCapture/u);
   assert.match(script, /releasePointerCapture/u);
   assert.match(script, /event\.preventDefault\(\)/u);

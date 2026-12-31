@@ -7,6 +7,27 @@ const test = require('node:test');
 const { extractHtmlAssetReferences } = require('../../src/export/layout-validator');
 const { renderReportHtml } = require('../../src/export/report-renderer');
 
+test('a video stands beside the text before it, the last one also beside the text after it', () => {
+  const text = (content) => ({ type: 'rich-text', content });
+  const video = { type: 'singleVideo', mediaAssetId: 'pitch' };
+  const html = renderReportHtml({
+    title: 'Pairs',
+    sections: [{ title: 'Chapter', blocks: [text('one'), { type: 'image', imageAssetId: 'still' }, video, text('two'), video, text('three')] }, { title: 'Alone', blocks: [video] }],
+  }, {
+    assetManifest: [
+      { id: 'pitch', kind: 'video', relativePath: 'videos/pitch.mp4' },
+      { id: 'still', kind: 'image', relativePath: 'images/still.png' },
+    ],
+  });
+  const pairs = html.slice(html.indexOf('<main>'), html.indexOf('</main>')).split('<div class="pair wide').slice(1);
+  const partsOf = (pair) => pair.match(/<h2|<video|<div class="say">|<img|>one<|>two<|>three<|^ solo/gu);
+  assert.deepEqual(pairs.map(partsOf), [
+    ['<h2', '<video', '<div class="say">', '>one<', '<img'],
+    ['<video', '<div class="say">', '>two<', '>three<'],
+    [' solo', '<h2', '<video'],
+  ]);
+});
+
 test('renders escaped text, inline styles, and relative media paths into self-contained HTML', () => {
   const html = renderReportHtml({
     schemaVersion: 1,
@@ -54,7 +75,7 @@ test('renders escaped text, inline styles, and relative media paths into self-co
   assert.doesNotMatch(html, /<script\s+src=/iu);
   assert.doesNotMatch(html, /\bfetch\s*\(/iu);
   const inlineScripts = [...html.matchAll(/<script>\s*([\s\S]*?)\s*<\/script>/g)].map((match) => match[1]);
-  assert.equal(inlineScripts.length, 4);
+  assert.equal(inlineScripts.length, 5);
   inlineScripts.forEach((script) => assert.doesNotThrow(() => new vm.Script(script)));
 
   const references = extractHtmlAssetReferences(html);
@@ -201,7 +222,7 @@ test('renders independent video playback, loop, and comparison layout settings i
   assert.doesNotMatch(html, /images\/frame-cache|frame-cache-status/u);
   assert.doesNotMatch(html, /\b(?:fetch|XMLHttpRequest|WebSocket|EventSource)\b/iu);
   const inlineScripts = [...html.matchAll(/<script>\s*([\s\S]*?)\s*<\/script>/g)].map((match) => match[1]);
-  assert.equal(inlineScripts.length, 4);
+  assert.equal(inlineScripts.length, 5);
   inlineScripts.forEach((script) => assert.doesNotThrow(() => new vm.Script(script)));
 });
 

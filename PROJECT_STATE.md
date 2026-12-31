@@ -24,6 +24,7 @@ Updated: 2026-12-27
 - 輸出報告有三種，由文件的 `report.kind` 決定：`first` 首次交付（深色、明體、黑色蓋子開場，不顯示次數）、`mid` 中期檢查（淺色、短版、大數字）、`monthly` 例行報告（深色、球場照片、段落清單）。三種設計於 2026-12-27 經使用者看過樣品逐一通過。編輯器標題下方有封面預覽（`src/cover-preview.js`，由同一個報告 renderer 畫出），並可填報告種類、選手姓名、第幾次、月份與交付日期；工具列也固定顯示報告種類；新增文件時依種類帶出不同的起始段落。
 - 中期檢查與例行報告共用同一個選手的累計次數；產生器依其他文件建議下一個數字，教練可直接改。沒有報告種類的舊文件視為首次交付。
 - 報告內文只重新排版教練寫的文字：行首 `1.` 變成編號清單、`-` 變成條列、連續三行以上「名稱：內容」變成欄位；沒有內容的段落不輸出。
+- 報告版面（`report-design/videos.css`、`video-size.js`）：影片與相關文字成對，影片前的文字歸它，最後一支影片也包含其後的文字。電腦版文字在左、影片在右並停留在畫面上；手機版影片在上、縮小後停留，文字從下方捲過。影片有三種大小：閱讀、放大（只有手機）、全螢幕。全螢幕時兩支橫式影片在電腦上為上下排；手機依哪種排法影片較大決定直式或轉橫。iPhone 不提供網頁全螢幕，改由報告自己鋪滿並旋轉。2026-12-31 經使用者看過樣品通過（電腦全螢幕兩支橫式改為上下排是其最後意見）。
 - Export pipeline 已收斂為單一 `src/export/exporter.js` orchestration owner；`tree-polo-package.js` 只負責檔名，`report-renderer.js`（頁面）、`report-blocks.js`（影片與圖片）、`report-text.js`（文字排版）、`report-design.js` 與 `report-design/`（樣式、照片、字型）、layout validator、ZIP 各自維持單一責任。舊 branded/refined/canonical exporter wrapper 與 `main-entry.js` monkey-patch 已退出 production tree。
 - 匯出只攜帶報告區塊實際引用的媒體，保留來源檔案，標題字型、照片與 logo 內嵌在 HTML 內，並提供 folder／ZIP parity、路徑 containment、symlink 防護與原子化復原。
 

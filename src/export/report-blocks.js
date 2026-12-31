@@ -224,7 +224,7 @@ function renderPlayer(block, byId, comparison) {
   const blockLabel = typeof block.label === 'string' ? block.label.trim() : '';
   const accessibleBlockLabel = blockLabel || (comparison ? '雙影片' : '單一影片');
   const kind = comparison ? ` two${layout === 'stacked' ? ' stacked' : ''}` : '';
-  return `<figure class="report-video${kind}" data-native-frame-player-block data-frame-selected="false" aria-selected="false" tabindex="0" aria-label="${escapeHtml(accessibleBlockLabel)}播放器" data-player-layout="${layout}" data-sync-left-frame="${block.sync?.leftFrame ?? ''}" data-sync-right-frame="${block.sync?.rightFrame ?? ''}" data-common-segment-in="${block.commonSegment?.in ?? 0}" data-common-segment-out="${block.commonSegment?.out ?? 0}" data-common-loop-enabled="${block.loop?.enabled !== false ? 'true' : 'false'}">`
+  return `<figure class="report-video${kind}" data-view="read" data-native-frame-player-block data-frame-selected="false" aria-selected="false" tabindex="0" aria-label="${escapeHtml(accessibleBlockLabel)}播放器" data-player-layout="${layout}" data-sync-left-frame="${block.sync?.leftFrame ?? ''}" data-sync-right-frame="${block.sync?.rightFrame ?? ''}" data-common-segment-in="${block.commonSegment?.in ?? 0}" data-common-segment-out="${block.commonSegment?.out ?? 0}" data-common-loop-enabled="${block.loop?.enabled !== false ? 'true' : 'false'}">`
     + (blockLabel || !comparison ? `<h3>${escapeHtml(blockLabel)}</h3>` : '')
     + `<div><div class="vids">${renderedSides}</div>`
     + (comparison ? renderControls(accessibleBlockLabel, block.loop?.enabled !== false, 'data-frame-controls data-frame-shared-controls') : '')

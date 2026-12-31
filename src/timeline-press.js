@@ -34,10 +34,10 @@
           isResuming = false;
           clickedAt = -Infinity;
           latest = null;
-          press = wasPlaying && !(event.button > 0) ? { x: event.clientX, slip: SLIP[event.pointerType] ?? SLIP.touch } : null;
+          press = wasPlaying && !(event.button > 0) ? { x: event.clientX, y: event.clientY, slip: SLIP[event.pointerType] ?? SLIP.touch } : null;
         } else if (type === 'pointermove') {
           // Coming back to where it began does not make it a click again.
-          if (press && Math.abs(event.clientX - press.x) > press.slip) press = null;
+          if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) > press.slip) press = null;
         } else if (!press && (type === 'input' || type === 'change')) {
           if (event.timeStamp - clickedAt < LATE) isResuming = true;
         } else if (type === 'pointerup') {

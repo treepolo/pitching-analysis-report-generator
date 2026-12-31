@@ -499,6 +499,52 @@ test('report: extreme slow motion advances frame by frame with a matching number
   assert.ok(seen.every(([label, picture]) => Math.abs(label - picture) <= 1));
 });
 
+test('report: on a phone the video gets larger and fills the screen, turned, where its timeline follows the finger downwards', { skip }, async () => {
+  const page = await openReport(['cfr-30.mp4'], single(), {
+    width: 390, height: 700, before: () => { Element.prototype.requestFullscreen = undefined; },
+  });
+  const seen = await page.run(async () => {
+    const figure = document.querySelector('.pair .report-video');
+    const press = (name) => figure.querySelector(name).click();
+    const picture = () => { const { width, height } = figure.querySelector('[data-frame-surface]').getBoundingClientRect(); return Math.max(width, height); };
+    const whole = () => { const { left, top, width, height } = figure.getBoundingClientRect(); return [left, top, width - innerWidth, height - innerHeight].map(Math.round); };
+    scrollTo({ top: 100, behavior: 'instant' });
+    const sizes = [picture()];
+    press('.larger');
+    sizes.push(picture());
+    press('.fill');
+    sizes.push(picture());
+    const full = { whole: whole(), turned: figure.classList.contains('turn') };
+    const timeline = figure.querySelector('[data-frame-timeline]');
+    const { left, top, height } = timeline.getBoundingClientRect();
+    const touch = (type, part) => timeline.dispatchEvent(new PointerEvent(type, {
+      bubbles: true, cancelable: true, isPrimary: true, pointerId: 7, pointerType: 'touch', clientX: left + 5, clientY: top + height * part,
+    }));
+    touch('pointerdown', 0.1);
+    touch('pointermove', 0.5);
+    touch('pointerup', 0.5);
+    await report.settled();
+    const frame = Number(timeline.value);
+    dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    return { sizes, full, frame, last: Number(timeline.max), view: figure.dataset.view, locked: document.documentElement.classList.contains('filled') };
+  });
+  await page.close();
+  assert.ok(seen.sizes[0] < seen.sizes[1] && seen.sizes[1] < seen.sizes[2], JSON.stringify(seen));
+  assert.deepEqual(seen.full, { whole: [0, 0, 0, 0], turned: true });
+  assert.ok(Math.abs(seen.frame - seen.last / 2) <= 1, JSON.stringify(seen));
+  assert.deepEqual([seen.view, seen.locked], ['read', false]);
+});
+
+test('report: on a computer two wide videos fill the screen one above the other', { skip }, async () => {
+  const page = await openReport(['cfr-30.mp4', 'cfr-30.mp4'], comparison(), { before: () => { Element.prototype.requestFullscreen = undefined; } });
+  const seen = await page.run(() => {
+    document.querySelector('.fill').click();
+    return [...document.querySelectorAll('[data-frame-surface]')].map((surface) => { const { left, top, bottom } = surface.getBoundingClientRect(); return { left, top, bottom }; });
+  });
+  await page.close();
+  assert.ok(seen[0].left === seen[1].left && seen[1].top >= seen[0].bottom && seen[1].bottom < 900, JSON.stringify(seen));
+});
+
 test('report: the list of chapters works without the browser following links', { skip }, async () => {
   const page = await openReport(['cfr-30.mp4'], single());
   const seen = await page.run(async () => {
