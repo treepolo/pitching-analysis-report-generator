@@ -90,6 +90,15 @@
   }
   if (opening()) load();
 
+  // In the closed frame of report-opener, Safari does not follow links within the page.
+  document.addEventListener('click', (event) => {
+    const link = event.target.closest?.('a[href^="#"]');
+    const goal = link && document.getElementById(link.getAttribute('href').slice(1));
+    if (!goal || event.defaultPrevented) return;
+    event.preventDefault();
+    goal.scrollIntoView();
+  });
+
   const cover = document.querySelector('.cover');
   const here = document.querySelector('#here');
   const read = document.querySelector('#read');

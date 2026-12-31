@@ -499,6 +499,27 @@ test('report: extreme slow motion advances frame by frame with a matching number
   assert.ok(seen.every(([label, picture]) => Math.abs(label - picture) <= 1));
 });
 
+test('report: the list of chapters works without the browser following links', { skip }, async () => {
+  const page = await openReport(['cfr-30.mp4'], single());
+  const seen = await page.run(async () => {
+    document.documentElement.style.scrollBehavior = 'auto';
+    const link = document.querySelector('.list a');
+    const goal = document.querySelector(link.getAttribute('href'));
+    scrollTo({ top: 0, behavior: 'instant' });
+    await sleep(100);
+    const before = goal.getBoundingClientRect().top;
+    // As in the closed frame of report-opener, where Safari ignores them.
+    let isLeft = null;
+    addEventListener('click', (event) => { isLeft = event.defaultPrevented; event.preventDefault(); }, { once: true });
+    link.click();
+    await sleep(100);
+    return { before, isLeft, top: goal.getBoundingClientRect().top, lowest: scrollY >= document.documentElement.scrollHeight - innerHeight - 1 };
+  });
+  await page.close();
+  assert.equal(seen.isLeft, true);
+  assert.ok(seen.top < seen.before && (seen.lowest || Math.abs(seen.top) < 80), JSON.stringify(seen));
+});
+
 test('report: playing again from the last frame starts over', { skip }, async () => {
   const page = await openReport(['cfr-30.mp4'], single({ loop: { enabled: false } }));
   const result = await page.run(async () => {
