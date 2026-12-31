@@ -284,6 +284,12 @@
       else actions().toggle();
     }
   });
+  const rateSlider = $('[data-frame-rate]', controls);
+  rateSlider.addEventListener('dblclick', () => {
+    rateSlider.value = '0'; // the exponent
+    for (const type of ['input', 'change']) rateSlider.dispatchEvent(new Event(type, { bubbles: true }));
+    note('1 倍速');
+  });
   document.addEventListener('dblclick', (event) => { if (event.target.closest('[data-frame-surface]')) void full(); });
 
   const keys = {

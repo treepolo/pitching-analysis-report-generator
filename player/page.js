@@ -55,7 +55,8 @@ function renderPlayer(videos) {
   return renderMedia(block, assets).replace(/(<video [^>]*?) muted( [^>]*?) src="/gu, (_match, start, rest) => {
     side += 1;
     return `${start}${rest} data-size="${videos[side - 1].size}" data-source="`;
-  });
+  // Here a double click on the slider does that.
+  }).replace(/<button [^>]*data-frame-action="reset-rate".*?<\/button>/u, '').replace(' data-frame-rate ', '$&title="連點兩下恢復 1 倍" ');
 }
 
 function renderPage(videos) {

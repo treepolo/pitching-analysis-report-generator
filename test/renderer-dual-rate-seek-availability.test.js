@@ -30,6 +30,5 @@ test('dual shared speed controls stay enabled during exact seek without changing
   );
 
   assert.match(controls, /timeline\.disabled = !available;/u);
-  assert.match(controls, /resetRate\.disabled = !rateAvailable;/u);
   assert.match(controls, /showPlaybackRate\(\{ input: rateInput, slider: rateSlider, rate, disabled: !rateAvailable \}\);/u);
 });

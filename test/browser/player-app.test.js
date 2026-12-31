@@ -219,6 +219,15 @@ test('player: a double click on a picture setting resets it, full screen has the
   await page.run(() => sleep(50));
   assert.equal(await value(), '0');
 
+  // The speed's slider does the same, so there is no button for it.
+  assert.equal(await page.run(() => document.querySelector('[data-frame-action="reset-rate"]')), null);
+  const speed = () => page.run(async () => { await sleep(80); return document.querySelector('[data-frame-rate-input]').value; });
+  const slider = await at('[data-frame-rate]');
+  await click(slider, 1);
+  assert.ok(Number(await speed()) > 2);
+  await click(slider, 2);
+  assert.equal(await speed(), '1');
+
   assert.equal((await at('#window')).width, 0);
   await page.key('f');
   await page.run(() => until(() => document.fullscreenElement, 'full screen'));

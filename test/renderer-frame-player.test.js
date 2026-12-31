@@ -36,7 +36,7 @@ test('single and dual cards use the shared outer-player contract', () => {
   assert.match(controls, /data-frame-rate/u);
   assert.match(controls, /data-frame-rate-input/u);
   assert.match(controls, /min="\$\{PLAYBACK_RATE_MIN\}" max="\$\{PLAYBACK_RATE_MAX\}"/u);
-  assert.match(controls, /data-frame-action="reset-rate"/u);
+  assert.doesNotMatch(controls, /reset-rate/u);
   assert.match(renderer, /else if \(action === 'sync'\) void syncDualFramePlayer\(card\)/u);
   assert.match(controls, /data-frame-player-status/u);
   assert.match(controls, /data-frame-current/u);

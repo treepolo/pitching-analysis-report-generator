@@ -1142,8 +1142,7 @@ function renderFramePlayerControls(label, { shared = false, block = null } = {})
         </div>
         <div class="inline-frame-rate-row" data-frame-rate-row>
           <input class="inline-frame-rate-input" data-frame-rate-input type="number" min="${PLAYBACK_RATE_MIN}" max="${PLAYBACK_RATE_MAX}" step="any" value="1" disabled aria-label="${escapedLabel}播放速度數值" />
-          <input class="inline-frame-rate-slider" data-frame-rate type="range" min="${PLAYBACK_RATE_SLIDER_MIN}" max="${PLAYBACK_RATE_SLIDER_MAX}" step="any" value="0" disabled aria-label="${escapedLabel}播放速度控制條" />
-          <button class="button button-quiet inline-frame-rate-reset" type="button" data-frame-action="reset-rate" disabled aria-label="重置播放速度為 1 倍" title="重置為 1 倍">↻</button>
+          <input class="inline-frame-rate-slider" data-frame-rate type="range" min="${PLAYBACK_RATE_SLIDER_MIN}" max="${PLAYBACK_RATE_SLIDER_MAX}" step="any" value="0" disabled aria-label="${escapedLabel}播放速度控制條" title="連點兩下恢復 1 倍" />
         </div>
         ${shared ? `<div class="inline-frame-sync-row"><button class="button button-quiet" type="button" data-frame-action="sync" disabled>同步</button><output data-frame-sync-info>尚未設定同步點</output></div>
         <div class="inline-frame-common-row" data-frame-common-row>
@@ -1356,6 +1355,36 @@ function framePlayerSideRuntime(card, side) {
 function framePlayerSideControls(card, side) {
   return inlineSideElementForCard(card, side)?.querySelector('[data-frame-side-controls]') || null;
 }
+// A click on the timeline goes on playing from there, a drag stops.
+function timelinePressFor(card) {
+  const runtime = framePlayerRuntimeForCard(card);
+  runtime.timelinePress ??= window.pitchingTimelinePress.createTimelinePress({
+    isPlaying: () => runtime.playing || Boolean(runtime.loopTransition),
+    resume: () => {
+      const { block } = blockForEditorCard(card);
+      const loops = block?.type === 'comparisonVideo'
+        ? commonLoopEnabled(block)
+        : playerSideConfig(block, framePlayerPrimarySide(block, runtime, card))?.loop?.enabled === true;
+      // Without a loop, the end is where it would have stopped by itself.
+      if (loops || runtime.currentFrameIndex < framePlayerFrameCount(block, runtime, card) - 1) void toggleFramePlayer(card);
+    },
+    update: () => updateFramePlayerControls(card),
+  });
+  return runtime.timelinePress;
+}
+function timelinePressForSide(card, side) {
+  const sideState = framePlayerSideRuntime(card, side);
+  sideState.timelinePress ??= window.pitchingTimelinePress.createTimelinePress({
+    isPlaying: () => sideState.playing,
+    resume: () => {
+      const { block } = blockForEditorCard(card);
+      const range = framePlayerSideConfiguredRange(block, framePlayerRuntimeForCard(card), side);
+      if (playerSideConfig(block, side)?.loop?.enabled === true || sideState.frame < range?.end) void toggleFramePlayerSide(card, side);
+    },
+    update: () => updateFramePlayerSideControls(card, side),
+  });
+  return sideState.timelinePress;
+}
 function updateFramePlayerSideControls(card, side) {
   const entry = blockForEditorCard(card);
   const block = entry.block;
@@ -1389,11 +1418,13 @@ function updateFramePlayerSideControls(card, side) {
   if (previous) previous.disabled = !available || !range || frame <= range.start;
   if (next) next.disabled = !available || !range || frame >= range.end;
   if (toggle) {
-    toggle.disabled = !available;
-    toggle.textContent = state.playing ? '⏸' : '▶';
-    toggle.setAttribute('aria-pressed', state.playing ? 'true' : 'false');
-    toggle.setAttribute('aria-label', state.playing ? '暫停' : '播放');
-    toggle.title = state.playing ? '暫停' : '播放';
+    const holding = timelinePressForSide(card, side).isHolding();
+    const playing = state.playing || holding;
+    toggle.disabled = !available && !holding;
+    toggle.textContent = playing ? '⏸' : '▶';
+    toggle.setAttribute('aria-pressed', playing ? 'true' : 'false');
+    toggle.setAttribute('aria-label', playing ? '暫停' : '播放');
+    toggle.title = playing ? '暫停' : '播放';
   }
 }
 
@@ -1484,7 +1515,6 @@ function updateFramePlayerControls(card) {
   const previous = controlRoot.querySelector('[data-frame-action="previous"]');
   const next = controlRoot.querySelector('[data-frame-action="next"]');
   const toggle = controlRoot.querySelector('[data-frame-action="toggle"]');
-  const resetRate = controlRoot.querySelector('[data-frame-action="reset-rate"]');
   const rateSlider = controlRoot.querySelector('[data-frame-rate]');
   const rateInput = controlRoot.querySelector('[data-frame-rate-input]');
   const syncButton = controlRoot.querySelector('[data-frame-action="sync"]');
@@ -1510,14 +1540,14 @@ function updateFramePlayerControls(card) {
   if (next) next.disabled = !available || index >= maxIndex;
   if (toggle) {
     // Also on the way back to the start of a loop, or a pause at that moment is lost.
-    const playing = runtime.playing || Boolean(runtime.loopTransition);
-    toggle.disabled = !runtime.loopTransition && (!available || runtime.rateTransition);
+    const holding = timelinePressFor(card).isHolding();
+    const playing = runtime.playing || Boolean(runtime.loopTransition) || holding;
+    toggle.disabled = !runtime.loopTransition && !holding && (!available || runtime.rateTransition);
     toggle.textContent = playing ? '⏸' : '▶';
     toggle.setAttribute('aria-pressed', playing ? 'true' : 'false');
     toggle.setAttribute('aria-label', playing ? '暫停' : '播放');
     toggle.title = playing ? '暫停' : '播放';
   }
-  if (resetRate) resetRate.disabled = !rateAvailable;
   const rate = clampPlaybackRate(runtime.playbackRate);
   showPlaybackRate({ input: rateInput, slider: rateSlider, rate, disabled: !rateAvailable });
   if (syncButton) syncButton.disabled = !available || !map;
@@ -2112,6 +2142,10 @@ async function toggleFramePlayerSide(card, side) {
   const video = framePlayerVideoForSide(card, side);
   const range = framePlayerSideConfiguredRange(block, runtime, side);
   if (!block || !video || !range || runtime.lifecycle === 'loading') return false;
+  if (timelinePressForSide(card, side).cancel()) {
+    updateFramePlayerSideControls(card, side);
+    return true;
+  }
   if (state.playing) {
     stopFramePlayerSide(card, side);
     setInlineVideoStatus(inlineSideElementForCard(card, side), '已暫停。', 'loaded');
@@ -2166,6 +2200,8 @@ function handleFramePlayerSideEvent(event, card, side) {
   const target = event.target;
   if (!target.matches('[data-frame-timeline]')) return true;
   const state = framePlayerSideRuntime(card, side);
+  const press = timelinePressForSide(card, side);
+  press.track(event);
   if (event.type === 'pointerdown') {
     state.scrubActive = true;
     try { target.setPointerCapture?.(event.pointerId); } catch {}
@@ -2179,7 +2215,7 @@ function handleFramePlayerSideEvent(event, card, side) {
   } else if (event.type === 'pointerup' || event.type === 'change') {
     state.scrubActive = false;
     try { target.releasePointerCapture?.(event.pointerId); } catch {}
-    void requestFramePlayerSideScrub(card, side, Number(target.value), { exact: true });
+    press.follow(requestFramePlayerSideScrub(card, side, Number(target.value), { exact: true }));
   } else if (event.type === 'pointercancel') {
     state.scrubActive = false;
     state.dragTarget = null;
@@ -2188,6 +2224,7 @@ function handleFramePlayerSideEvent(event, card, side) {
       state.dragFrame = null;
     }
     try { target.releasePointerCapture?.(event.pointerId); } catch {}
+    updateFramePlayerSideControls(card, side);
   }
   return true;
 }
@@ -2487,6 +2524,11 @@ async function playFramePlayer(card, { fromRateTransition = false } = {}) {
 async function toggleFramePlayer(card) {
   const runtime = framePlayerRuntimeForCard(card);
   const entry = blockForEditorCard(card);
+  if (timelinePressFor(card).cancel()) {
+    updateFramePlayerControls(card);
+    setFramePlayerStatus(card, '已暫停。', 'loaded');
+    return;
+  }
   if (runtime.loopTransition) {
     // On its way back to the start it is still playing to the user.
     stopFramePlayer(card);
@@ -2745,6 +2787,8 @@ function handleFramePlayerEvent(event) {
   }
   if (target.matches('[data-frame-timeline]')) {
     const runtime = framePlayerRuntimeForCard(card);
+    const press = timelinePressFor(card);
+    press.track(event);
     if (event.type === 'pointerdown') {
       runtime.scrubActive = true;
       try {
@@ -2765,7 +2809,7 @@ function handleFramePlayerEvent(event) {
       } catch {
         // The pointer may already have been released by the browser.
       }
-      void requestFramePlayerScrub(card, Number(target.value), { exact: true });
+      press.follow(requestFramePlayerScrub(card, Number(target.value), { exact: true }));
     } else if (event.type === 'pointercancel') {
       runtime.scrubActive = false;
       runtime.dragTarget = null;
@@ -2778,6 +2822,7 @@ function handleFramePlayerEvent(event) {
       } catch {
         // The pointer may already have been released by the browser.
       }
+      updateFramePlayerControls(card);
     }
     return true;
   }
@@ -2812,8 +2857,6 @@ function handleFramePlayerEvent(event) {
     void stepFramePlayer(card, -1);
   } else if (action === 'next') {
     void stepFramePlayer(card, 1);
-  } else if (action === 'reset-rate') {
-    resetFramePlayerRate(card);
   }
   return true;
 }
@@ -3833,6 +3876,9 @@ elements.addEditorComparisonVideo?.addEventListener('click', () => addComparison
 elements.blockCanvas?.addEventListener('input', handleBlockEditorEvent);
 elements.blockCanvas?.addEventListener('change', handleBlockEditorEvent);
 elements.blockCanvas?.addEventListener('click', handleBlockEditorEvent);
+elements.blockCanvas?.addEventListener('dblclick', ({ target }) => {
+  if (target.matches('[data-frame-rate]')) resetFramePlayerRate(target.closest('[data-frame-player]'));
+});
 elements.blockCanvas?.addEventListener('pointerdown', handleBlockEditorEvent);
 elements.blockCanvas?.addEventListener('pointermove', handleBlockEditorEvent);
 elements.blockCanvas?.addEventListener('pointerup', handleBlockEditorEvent);

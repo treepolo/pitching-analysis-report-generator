@@ -111,6 +111,12 @@ const dragRight = ({ x, y }, distance) => [
   ...Array.from({ length: distance }, (_, step) => mouse('mouseMove', x + step + 1, y)),
   mouse('mouseUp', x + distance, y),
 ];
+// Presses, moves away over the given distances, and lets go.
+const dragOver = ({ x, y }, distances) => [
+  mouse('mouseDown', x, y),
+  ...distances.map((distance) => mouse('mouseMove', x + distance, y)),
+  mouse('mouseUp', x + distances.at(-1), y),
+];
 const typeKeys = (text) => [...text].flatMap((key) => {
   const keyCode = key === '\n' ? 'Return' : key;
   return ['keyDown', 'char', 'keyUp'].map((type) => ({ type, keyCode }));
@@ -153,4 +159,4 @@ const track = (frames) => ({
   }],
 });
 
-module.exports = { FIXTURES, IPAD, createProject, createTestTemp, dragRight, exportProject, skip, press, startElectron, track, typeKeys };
+module.exports = { FIXTURES, IPAD, createProject, createTestTemp, dragOver, dragRight, exportProject, skip, press, startElectron, track, typeKeys };

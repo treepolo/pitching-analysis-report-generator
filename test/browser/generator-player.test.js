@@ -5,7 +5,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const test = require('node:test');
 const {
-  createProject, createTestTemp, press, skip, startElectron, track, typeKeys,
+  createProject, createTestTemp, dragOver, press, skip, startElectron, track, typeKeys,
 } = require('./harness');
 
 let root;
@@ -447,3 +447,64 @@ test('generator: the result of an export is visible without scrolling back', { s
   assert.ok(seen.height > 0);
   assert.equal(seen.inView, true);
 });
+
+for (const project of ['fast', 'compared']) {
+  test(`generator: a click on the timeline goes on playing, a drag stops, a double click resets the speed (${project})`, { skip }, async () => {
+    await page.run(openInGenerator, projects[project]);
+    // The controls of one side of a comparison are tried, too.
+    for (const which of project === 'compared' ? ['shared', 'side'] : ['shared']) {
+      const box = await page.run(async (name) => {
+        await generator.settled();
+        const { card } = generator;
+        const find = (selector) => (name === 'side' ? card.querySelector(`[data-frame-side-controls] ${selector}`) : generator.shared(selector));
+        const timeline = find('[data-frame-timeline]');
+        const toggle = find('[data-frame-action="toggle"]');
+        const slider = generator.shared('[data-frame-rate]');
+        globalThis.clicking = { timeline, toggle, slider, videos: [...card.querySelectorAll('[data-inline-video]')].slice(0, name === 'side' ? 1 : 2) };
+        timeline.scrollIntoView({ block: 'center', behavior: 'instant' });
+        await sleep(100);
+        const { left, width, top, height } = timeline.getBoundingClientRect();
+        return { left, width, y: top + height / 2 };
+      }, which);
+      const at = (part) => ({ x: box.left + box.width * part, y: box.y });
+      const play = () => page.run(async () => {
+        await until(() => !clicking.toggle.disabled, 'the button');
+        if (clicking.videos.some((video) => video.paused)) clicking.toggle.click();
+        await until(() => clicking.videos.every((video) => !video.paused), 'playback');
+        await sleep(50);
+      });
+      const after = () => page.run(async () => {
+        await sleep(100);
+        await until(() => !clicking.toggle.disabled && clicking.videos.every((video) => !video.seeking), 'the end of the seek');
+        await sleep(60);
+        return { playing: clicking.videos.every((video) => !video.paused), button: clicking.toggle.getAttribute('aria-pressed') === 'true', frame: Number(clicking.timeline.value) / Number(clicking.timeline.max) };
+      });
+      await page.input(press(at(0.6)));
+      assert.equal((await after()).playing, false, `${which}: a paused video stays paused`);
+      for (const act of [press(at(0.2)), dragOver(at(0.2), [1, 2, 1])]) {
+        await play();
+        await page.input(act);
+        const clicked = await after();
+        assert.deepEqual([clicked.playing, clicked.button], [true, true], which);
+        assert.ok(clicked.frame > 0.15 && clicked.frame < 0.85, `${which}: ${clicked.frame}`);
+      }
+      for (const distances of [[20, 40, 60], [20, 40, 20, 0]]) {
+        await play();
+        await page.input(dragOver(at(0.2), distances));
+        const dragged = await after();
+        assert.deepEqual([dragged.playing, dragged.button], [false, false], `${which} ${distances}`);
+      }
+    }
+    const point = await page.run(async () => {
+      clicking.slider.scrollIntoView({ block: 'center', behavior: 'instant' });
+      await sleep(100);
+      const { left, width, top, height } = clicking.slider.getBoundingClientRect();
+      return { x: left + width * 0.7, y: top + height / 2 };
+    });
+    const rate = () => page.run(async () => { await sleep(80); return framePlayerRuntimeForCard(generator.card).playbackRate; });
+    await page.input(press(point));
+    assert.ok(await rate() > 2);
+    await page.input(press(point).map((event) => ({ ...event, clickCount: 2 })));
+    assert.equal(await rate(), 1);
+  });
+}

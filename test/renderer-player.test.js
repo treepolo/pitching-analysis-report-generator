@@ -146,7 +146,6 @@ test('document shell exposes the frozen block-editor DOM contract', () => {
   assert.match(styles, /\[data-frame-selected="true"\]/u);
   assert.match(styles, /\.inline-frame-current/u);
   assert.match(styles, /\.inline-frame-total/u);
-  assert.match(styles, /\.inline-frame-rate-reset\s*\{[^}]*width: 28px[^}]*min-width: 28px[^}]*height: 28px[^}]*border-radius: 50%/u);
   assert.match(indexHtml, /img-src 'self' data: blob: file:/u);
 });
 

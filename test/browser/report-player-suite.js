@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const test = require('node:test');
 const {
-  IPAD, createProject, createTestTemp, dragRight, exportProject, press, skip, startElectron, track, typeKeys,
+  IPAD, createProject, createTestTemp, dragOver, dragRight, exportProject, press, skip, startElectron, track, typeKeys,
 } = require('./harness');
 
 // Every promise of the report's player, kept both by direct decoding and by the
@@ -421,6 +421,56 @@ for (const [name, files, blocks, options] of [
     assert.ok(seen.includes(2) && seen.includes(3), `dragged past whole speeds: ${seen}`);
     const between = new Set(seen.filter((rate) => rate > 1 && rate < 2));
     assert.ok(between.size >= 15, `only ${[...between]} between 1 and 2`);
+  });
+}
+
+for (const [name, files, blocks, options] of [
+  ['one video', ['cfr-240.mp4'], single({ loop: { enabled: true } }), {}],
+  ['compared videos', ['cfr-240.mp4', 'cfr-240.mp4'], comparison(), {}],
+  ['one video on iPad', ['cfr-240.mp4'], single({ loop: { enabled: true } }), { userAgent: IPAD }],
+  ['compared videos on iPad', ['cfr-240.mp4', 'cfr-240.mp4'], comparison(), { userAgent: IPAD }],
+]) {
+  test(`report: a click on the timeline goes on playing, a drag stops (${name})`, { skip }, async () => {
+    const page = await openReport(files, blocks, options);
+    const { left, width, y } = await page.run(() => {
+      const box = report.timeline.getBoundingClientRect();
+      return { left: box.left, width: box.width, y: box.top + box.height / 2 };
+    });
+    const at = (part) => ({ x: left + width * part, y });
+    const after = () => page.run(async () => {
+      await report.settled();
+      await sleep(250);
+      const button = report.shell.querySelector('[data-frame-action="toggle"]').getAttribute('aria-pressed') === 'true';
+      return { label: report.label(), total: report.total(), playing: report.playing(), button };
+    });
+    const play = () => page.run(async () => { if (!report.playing()) report.click('toggle'); await until(report.playing, 'playback'); await sleep(100); });
+    // Slow, so that the place it goes on from can still be told.
+    await page.run(() => { const rate = report.shell.querySelector('[data-frame-rate-input]'); rate.value = '0.25'; for (const type of ['input', 'change']) rate.dispatchEvent(new Event(type, { bubbles: true })); });
+
+    await page.input(press(at(0.5)));
+    assert.equal((await after()).playing, false, 'a paused video stays paused');
+    await play();
+    for (const act of [
+      () => page.input(press(at(0.3))),
+      () => page.input(dragOver(at(0.3), [1, 2, 1])), // an unsteady hand
+      () => page.touch([at(0.3)]),
+    ]) {
+      await act();
+      const clicked = await after();
+      assert.deepEqual([clicked.playing, clicked.button], [true, true], String(act));
+      assert.ok(clicked.label >= clicked.total * 0.27 && clicked.label < clicked.total * 0.6, `${clicked.label} of ${clicked.total}`);
+    }
+    for (const act of [
+      () => page.input(dragOver(at(0.3), [20, 40, 60])),
+      () => page.input(dragOver(at(0.3), [20, 40, 20, 0])), // back to where it began
+      () => page.touch([at(0.3), at(0.4), at(0.5)]),
+    ]) {
+      await play();
+      await act();
+      const dragged = await after();
+      assert.deepEqual([dragged.playing, dragged.button], [false, false], String(act));
+    }
+    await page.close();
   });
 }
 

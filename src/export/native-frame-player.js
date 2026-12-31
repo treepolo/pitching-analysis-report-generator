@@ -2,6 +2,7 @@
 
 const { factorySource: frameClockSource } = require('../frame-clock');
 const { factorySource: playbackRateSource } = require('../playback-rate');
+const { factorySource: timelinePressSource } = require('../timeline-press');
 
 /**
  * Standalone native-video frame-player runtime.
@@ -20,6 +21,7 @@ function renderNativeFramePlayerScript() {
     const {
       RATE_DEFAULT, clampRate, showRate, sliderToRate, watchTyping,
     } = (${playbackRateSource})();
+    const { createTimelinePress } = (${timelinePressSource})();
     watchTyping(document);
     const numberValue = (value, fallback = null) => {
       const parsed = Number(value);
@@ -204,6 +206,12 @@ function renderNativeFramePlayerScript() {
         showRate({ input: rateInput, slider: rateSlider, rate: displayedRate, disabled });
         if (rateSlider) paintSlider(rateSlider);
       };
+      const press = createTimelinePress({
+        isPlaying: () => runtime.playing || runtime.playOperation !== null || runtime.loopTransition,
+        // Without a loop, the end is where it would have stopped by itself.
+        resume: () => { if (loopInput?.checked || runtime.index < segmentBounds().endFrame) void play(); },
+        update: () => updateControls(),
+      });
       const updateControls = () => {
         const count = frameCount();
         const maximum = Math.max(0, count - 1);
@@ -227,7 +235,8 @@ function renderNativeFramePlayerScript() {
         showNumber(totalPosition, count > 0 ? count : '--');
         if (previous) previous.disabled = count <= 0 || pending || runtime.index <= 0;
         if (next) next.disabled = count <= 0 || pending || runtime.index >= maximum;
-        updateToggleControl(toggle, count <= 0 || togglePending, playbackIntentActive);
+        const holding = press.isHolding();
+        updateToggleControl(toggle, count <= 0 || (togglePending && !holding), playbackIntentActive || holding);
         if (resetRate) resetRate.disabled = count <= 0 || pending;
         if (loopInput) loopInput.disabled = count <= 0 || pending;
         updateRateControls(count <= 0 || pending);
@@ -569,6 +578,7 @@ function renderNativeFramePlayerScript() {
         }
       };
       const togglePlayback = () => {
+        if (press.cancel()) { updateControls(); setStatus('已暫停。', 'loaded'); return; }
         if (runtime.playOperation !== null) { stop('已暫停。'); return; }
         if (runtime.playing) stop('已暫停。');
         else void play();
@@ -744,6 +754,7 @@ function renderNativeFramePlayerScript() {
       };
       const onTimeline = (event) => {
         const target = Number(event.target.value);
+        press.track(event);
         if (event.type === 'pointerdown') {
           runtime.dragActive = true;
           try { event.target.setPointerCapture?.(event.pointerId); } catch {}
@@ -752,10 +763,12 @@ function renderNativeFramePlayerScript() {
           if (runtime.dragActive) requestApproximate(target);
         } else if (event.type === 'input') {
           if (runtime.exactSeek === null) requestApproximate(target);
+        } else if (event.type === 'change' && runtime.exactSeek !== null && target === runtime.index) {
+          // Already on its way there: disabling the slider for that reports its change.
         } else if (event.type === 'pointerup' || event.type === 'change') {
           runtime.dragActive = false;
           try { event.target.releasePointerCapture?.(event.pointerId); } catch {}
-          void seekExact(target);
+          press.follow(seekExact(target));
         } else if (event.type === 'pointercancel') {
           runtime.dragActive = false;
           runtime.dragTarget = null;
@@ -765,6 +778,7 @@ function renderNativeFramePlayerScript() {
             runtime.dragFrame = null;
           }
           try { event.target.releasePointerCapture?.(event.pointerId); } catch {}
+          updateControls();
         }
       };
 
@@ -989,6 +1003,12 @@ function renderNativeFramePlayerScript() {
           out: numberValue(block.dataset.commonSegmentOut, 0),
         },
       });
+      const press = createTimelinePress({
+        isPlaying: () => state.playing || state.loopTransition,
+        // Without a loop, the end is where it would have stopped by itself.
+        resume: () => { if (loopEnabled() || state.index < state.count - 1) void togglePlayback(); },
+        update: () => update(),
+      });
       const update = () => {
         const map = mapping();
         state.count = map?.count ?? 0; state.sync = map?.sync ?? null; state.index = clamp(state.index, 0, Math.max(0, state.count - 1));
@@ -1003,7 +1023,7 @@ function renderNativeFramePlayerScript() {
         showNumber(total, state.count > 0 ? state.count : '--');
         if (previous) previous.disabled = pending || state.index <= 0;
         if (next) next.disabled = pending || state.index >= state.count - 1;
-        updateToggleControl(toggle, pending || state.rateTransition || state.rateGestureActive, state.playing);
+        updateToggleControl(toggle, pending || state.rateTransition || state.rateGestureActive, state.playing || press.isHolding());
         showRate({ input: rateInput, slider: rateSlider, rate: displayedRate, disabled: pending });
         if (rateSlider) paintSlider(rateSlider);
         if (resetRate) resetRate.disabled = pending;
@@ -1270,7 +1290,7 @@ function renderNativeFramePlayerScript() {
       };
       // On its way back to the start of a loop it is still playing to the reader.
       const pressToggle = () => {
-        if (state.loopTransition) stop('已暫停。');
+        if (press.cancel()) { update(); setStatus('已暫停。', 'loaded'); } else if (state.loopTransition) stop('已暫停。');
         else void togglePlayback();
       };
       const syncProgress = () => {
@@ -1302,7 +1322,19 @@ function renderNativeFramePlayerScript() {
         if (needsAppleCare()) void commitSharedRate(RATE_DEFAULT);
         else setRate(RATE_DEFAULT);
       });
-      timeline?.addEventListener('input', (event) => { void seekControl(numberValue(event.target.value, 0)); });
+      // Before the document's own handling of sliders on Apple devices, which already seeks.
+      window.addEventListener('pointerdown', (event) => { if (timeline && event.target === timeline) press.track(event); }, true);
+      for (const type of ['pointermove', 'pointercancel']) {
+        timeline?.addEventListener(type, (event) => { press.track(event); if (type === 'pointercancel') update(); });
+      }
+      timeline?.addEventListener('input', (event) => {
+        press.track(event);
+        press.follow(seekControl(numberValue(event.target.value, 0)));
+      });
+      timeline?.addEventListener('pointerup', (event) => {
+        press.track(event);
+        press.followLatest();
+      });
       rateSlider?.addEventListener('pointerdown', () => { if (needsAppleCare()) beginSharedRateGesture(); });
       rateSlider?.addEventListener('pointerup', () => { if (needsAppleCare()) void endSharedRateGesture(); });
       rateSlider?.addEventListener('pointercancel', () => { if (needsAppleCare()) void endSharedRateGesture(); });
@@ -1325,7 +1357,8 @@ function renderNativeFramePlayerScript() {
       videos.forEach((video) => {
         video?.addEventListener('timeupdate', syncProgress);
         video?.addEventListener('playing', () => { if (!state.rateTransition && !state.rateGestureActive) { state.playing = true; update(); } });
-        video?.addEventListener('pause', () => { if (!video.ended && !state.loopTransition && !state.rateTransition && !state.rateGestureActive && !actions.some((action) => action.runtime.manual)) { state.playing = false; actions.forEach((action) => action.stop()); update(); } });
+        // Its own pauses, for a seek, are reported late: only a pause from outside stops the other video.
+        video?.addEventListener('pause', () => { if (state.playing && video.paused && !video.ended && !state.loopTransition && !state.rateTransition && !state.rateGestureActive && !actions.some((action) => action.runtime.manual)) { state.playing = false; actions.forEach((action) => action.stop()); update(); } });
         video?.addEventListener('loadedmetadata', () => {
           update();
           const sideMetadataReady = actions.every((action) => action.runtime.loaded && action.runtime.metadataInitialized);
