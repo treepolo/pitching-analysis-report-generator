@@ -27,7 +27,7 @@ Updated: 2026-12-27
 - Export pipeline 已收斂為單一 `src/export/exporter.js` orchestration owner；`tree-polo-package.js` 只負責檔名，`report-renderer.js`（頁面）、`report-blocks.js`（影片與圖片）、`report-text.js`（文字排版）、`report-design.js` 與 `report-design/`（樣式、照片、字型）、layout validator、ZIP 各自維持單一責任。舊 branded/refined/canonical exporter wrapper 與 `main-entry.js` monkey-patch 已退出 production tree。
 - 匯出只攜帶報告區塊實際引用的媒體，保留來源檔案，標題字型、照片與 logo 內嵌在 HTML 內，並提供 folder／ZIP parity、路徑 containment、symlink 防護與原子化復原。
 
-- `player/` 是獨立的 Windows 影片播放器「TREEPOLO Player」（`install-player.bat` 安裝到目前使用者並登記為可選的預設播放器）。它直接載入 `src/export/` 的報告播放器，不另存一份；`player-ui.js` 只加上播放器軟體需要的部分：開檔、聲音、5 秒跳轉、區段重播、N 幀步進、雙影片對齊、畫面調整、全螢幕與快捷鍵。每支影片（以內容辨認，與檔名無關）各自記住畫面調整、速度、區段、循環、音量、靜音、N 幀與上次位置，比較時以兩支的組合另記一筆並含對齊；存於播放器的 localStorage。左右鍵在這裡是 5 秒（依當下播放速度計），單幀改為 `,` `.`。產生器的逐幀標註不在其中。可開啟 Chromium 支援的格式（MP4、MOV、M4V、WebM、MKV）；Windows 上的安裝已在實機成功，預設登記尚待實機確認。
+- `player/` 是獨立的 Windows 影片播放器「TREEPOLO Player」（`install-player.bat` 安裝到目前使用者並登記為可選的預設播放器）。它直接載入 `src/export/` 的報告播放器，不另存一份；`player-ui.js` 只加上播放器軟體需要的部分：開檔、聲音、5 秒跳轉、區段重播、N 幀步進、雙影片對齊、畫面調整、全螢幕與快捷鍵。每支影片（以內容辨認，與檔名無關）各自記住畫面調整、速度、區段、循環、音量、靜音、N 幀與上次位置，比較時以兩支的組合另記一筆並含對齊；存於播放器的 localStorage。左右鍵在這裡是 5 秒（依當下播放速度計），單幀改為 `,` `.`。產生器的逐幀標註不在其中。可開啟 Chromium 支援的格式（MP4、MOV、M4V、WebM、MKV）；Windows 上的安裝已在實機成功，預設登記尚待實機確認。 播放器按 F8 會量測目前影片在這台電腦上的解碼與拖曳表現，結果只複製到剪貼簿（`player/check.js`），不含檔名。
 
 ## Deliberate boundaries
 

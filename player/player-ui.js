@@ -299,6 +299,27 @@
   window.pitchingSliderReset.watchSliderReset(document, '[data-tone], [data-frame-rate]');
   document.addEventListener('dblclick', (event) => { if (event.target.closest('[data-frame-surface]')) void full(); });
 
+  // Finds out why a drag does not follow on this computer, see check.js.
+  let isChecking = false;
+  async function check() {
+    if (isChecking) return;
+    isChecking = true;
+    note('檢查中，約 20 秒，請先不要動…', true);
+    for (const name of ['direct-video', 'check']) {
+      await new Promise((resolve, reject) => {
+        const script = Object.assign(document.createElement('script'), { src: `/${name}.js`, onload: resolve, onerror: reject });
+        document.head.append(script);
+      });
+    }
+    try {
+      await player.copy(await window.playerCheck.check(video, timeline, toggle));
+      note('檢查完成，結果已經複製，直接貼上就可以。', true);
+    } catch (error) {
+      note(`檢查沒有完成：${error?.message ?? error}`, true);
+    }
+    isChecking = false;
+  }
+
   const keys = {
     ArrowLeft: () => jump(-JUMP),
     ArrowRight: () => jump(JUMP),
@@ -312,6 +333,7 @@
     BracketRight: () => setPart('to'),
     KeyM: mute,
     KeyF: full,
+    F8: check,
   };
   // Before the player's own keys, of which only the space bar is left: its arrows
   // go by one frame, here that is for the comma and the full stop.

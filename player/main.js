@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, dialog, ipcMain, Menu, protocol, shell } = require('electron');
+const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, protocol, shell } = require('electron');
 const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -139,6 +139,7 @@ function listen() {
     const files = filesIn(Array.isArray(paths) ? paths.map(String) : [], '/');
     if (files.length > 0) void show(files);
   });
+  handle('copy', (text) => clipboard.writeText(text));
   handle('minimize', () => window.minimize());
   handle('close', () => window.close());
   handle('alone', () => { if (videos.length > 1) void show([videos[0].file]); });

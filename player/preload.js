@@ -8,5 +8,6 @@ contextBridge.exposeInMainWorld('player', {
   drop: (files) => ipcRenderer.invoke('drop', [...files].map((file) => webUtils.getPathForFile(file)).filter(Boolean)),
   minimize: () => ipcRenderer.invoke('minimize'),
   close: () => ipcRenderer.invoke('close'),
+  copy: (text) => ipcRenderer.invoke('copy', String(text)),
   alone: () => ipcRenderer.invoke('alone'),
 });

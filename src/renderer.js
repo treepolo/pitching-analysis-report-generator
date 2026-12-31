@@ -1359,7 +1359,12 @@ function framePlayerSideControls(card, side) {
 function timelinePressFor(card) {
   const runtime = framePlayerRuntimeForCard(card);
   runtime.timelinePress ??= window.pitchingTimelinePress.createTimelinePress({
-    isPlaying: () => runtime.playing || Boolean(runtime.loopTransition),
+    isPlaying: () => {
+      const primary = framePlayerPrimarySide(blockForEditorCard(card).block, runtime, card);
+      // Also when it was only just told to play.
+      return runtime.playing || Boolean(runtime.loopTransition)
+        || (framePlayerVideoForSide(card, primary)?.paused === false && !framePlayerSideRuntime(card, primary).active);
+    },
     resume: () => {
       const { block } = blockForEditorCard(card);
       const loops = block?.type === 'comparisonVideo'
@@ -1375,7 +1380,8 @@ function timelinePressFor(card) {
 function timelinePressForSide(card, side) {
   const sideState = framePlayerSideRuntime(card, side);
   sideState.timelinePress ??= window.pitchingTimelinePress.createTimelinePress({
-    isPlaying: () => sideState.playing,
+    // Also when it was only just told to play.
+    isPlaying: () => sideState.playing || framePlayerVideoForSide(card, side)?.paused === false,
     resume: () => {
       const { block } = blockForEditorCard(card);
       const range = framePlayerSideConfiguredRange(block, framePlayerRuntimeForCard(card), side);
@@ -2212,6 +2218,8 @@ function handleFramePlayerSideEvent(event, card, side) {
   } else if (event.type === 'input') {
     if (state.exactTarget !== null) return true;
     void requestFramePlayerSideScrub(card, side, Number(target.value), { exact: false });
+  } else if (event.type === 'change' && state.exactTarget === Number(target.value)) {
+    // Already on its way there: disabling the slider for that reports its change.
   } else if (event.type === 'pointerup' || event.type === 'change') {
     state.scrubActive = false;
     try { target.releasePointerCapture?.(event.pointerId); } catch {}
@@ -2795,6 +2803,8 @@ function handleFramePlayerEvent(event) {
     } else if (event.type === 'input') {
       if (runtime.exactSeek !== null) return true;
       void requestFramePlayerScrub(card, Number(target.value), { exact: false });
+    } else if (event.type === 'change' && runtime.exactSeek !== null && runtime.currentFrameIndex === Number(target.value)) {
+      // Already on its way there: disabling the slider for that reports its change.
     } else if (event.type === 'pointerup' || event.type === 'change') {
       try {
         target.releasePointerCapture?.(event.pointerId);

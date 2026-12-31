@@ -82,6 +82,8 @@ const PARTS = Object.freeze({
   '/slider-reset.js': file(SCRIPT, SOURCE, 'slider-reset.js'),
   '/memory.js': file(SCRIPT, __dirname, 'memory.js'),
   '/tone.js': file(SCRIPT, __dirname, 'tone.js'),
+  '/direct-video.js': file(SCRIPT, SOURCE, 'export', 'direct-video.js'),
+  '/check.js': file(SCRIPT, __dirname, 'check.js'),
   '/player-ui.js': file(SCRIPT, __dirname, 'player-ui.js'),
   '/shared.css': file(STYLE, DESIGN, 'shared.css'),
   '/numerals.woff2': file('font/woff2', DESIGN, 'numerals.woff2'),

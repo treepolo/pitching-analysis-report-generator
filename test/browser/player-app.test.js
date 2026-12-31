@@ -350,6 +350,23 @@ test('player: in a long video a fast drag shows a picture of every part it passe
   assert.equal(Math.floor(seen.time * 30), seen.target);
 });
 
+test('player: F8 measures the open video and copies the result', { skip: needsFfmpeg }, async () => {
+  const page = await openPlayer([await longVideo()]);
+  await page.run(() => { document.querySelector('#note').textContent = ''; });
+  await page.key('F8');
+  const { text, done } = await page.run(async () => {
+    await sleep(200);
+    for (let i = 0; i < 400 && !/複製|沒有完成/u.test(document.querySelector('#note').textContent); i += 1) await sleep(50);
+    return { done: document.querySelector('#note').textContent, text: await window.playerCheck.check(videos[0], document.querySelector('[data-frame-timeline]'), document.querySelector('[data-frame-action=toggle]')) };
+  });
+  assert.match(done, /已經複製/u);
+  const result = JSON.parse(text);
+  assert.deepEqual([result.direct, result.frames, result.table], [true, 900, undefined]);
+  assert.ok(result['prefer-software'].perSecond > 0, text);
+  assert.ok(result.drags.across.picturesPerSecond > 0);
+  assert.doesNotMatch(text, /mp4|有聲音/u);
+});
+
 let longFile = null;
 function longVideo() {
   longFile ??= (async () => {

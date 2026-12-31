@@ -18,6 +18,8 @@ function directVideoFactory() {
   const EDGE_SECONDS = 0.0002;
   // Frames between the finger and the picture from which on it is not following.
   const FAR = 12;
+  // A group that the finger leaves sooner, in milliseconds, is not worth beginning.
+  const GLIMPSE = 50;
   const PLAYER = '[data-native-frame-player-block],[data-inline-video-block]'; // report, generator
   // iPhones and iPads end a page that takes too much memory, without a warning.
   // Elsewhere only Chromium tells how much there is.
@@ -28,6 +30,8 @@ function directVideoFactory() {
   const PREVIEW_BYTES = IS_SMALL ? 80e6 : 220e6;
   const MOST_PREVIEW_BYTES = 110e6; // of one side
   const COPIES_AT_ONCE = IS_SMALL ? 2 : 8;
+  // On a slider: more pictures than that no finger can tell apart.
+  const PLACES = IS_SMALL ? 450 : 1000;
   const BRIEF_STOP = 300;
   const SMALL_SIDE = 320; // of a picture that is off the screen
   const IDLE_AFTER = 10000;
@@ -353,7 +357,7 @@ function directVideoFactory() {
       const sides = this.video.closest(PLAYER)?.querySelectorAll('video').length || 1;
       this.sides = sides;
       this.budget = Math.min(MOST_PREVIEW_BYTES, PREVIEW_BYTES / sides);
-      this.stride = Math.max(IS_SMALL && sides > 1 ? 2 : 1, Math.floor(table.frames.length / 450));
+      this.stride = Math.max(IS_SMALL && sides > 1 ? 2 : 1, Math.floor(table.frames.length / PLACES));
       this.dragPictures = Math.max(2.3 * Math.ceil(longest / this.stride), Math.min(60, table.groups.length));
       this.sizePreviews(this.dragPictures);
       for (const entry of this.callbacks.values()) this.cancelNative?.(entry);
@@ -940,13 +944,9 @@ function directVideoFactory() {
       // The right picture in preview quality can wait a little for its full one.
       const resting = now() - this.movedAt > (this.drawn === this.target ? 350 : 120);
       if (resting && !arrived) return { frame: this.target };
-      if (Math.abs(this.drawn - this.target) > FAR) {
-        const job = this.glance(group);
-        if (job) return job;
-      }
-      // How far the finger gets while a group is decoded.
-      if (this.isHurried() && this.speed * 150 > groups[group].length) {
-        return this.glance(group + this.direction) || this.glance(group + 2 * this.direction) || { wait: true };
+      if (this.isHurried() && groups[group].length < this.speed * GLIMPSE) {
+        return (Math.abs(this.drawn - this.target) > FAR && this.glance(group))
+          || this.glance(group + this.direction) || this.glance(group + 2 * this.direction) || { wait: true };
       }
       for (const candidate of [group, group + this.direction]) {
         if (groups[candidate] && !this.filled.has(candidate)) return { group: candidate };
