@@ -180,6 +180,53 @@ test('player: without a video it asks for one', { skip }, async () => {
   assert.match(await page.run(() => document.body.textContent), /把影片拖進來/u);
 });
 
+test('player: five seconds are counted at the speed that is set', { skip: needsFfmpeg }, async () => {
+  const page = await openPlayer([await longVideo()]);
+  await page.key('Space');
+  await page.run(settledNow);
+  for (const [rate, seconds] of [['4', 20], ['0.25', 1.25]]) {
+    await page.run((value) => {
+      const input = document.querySelector('[data-frame-rate-input]');
+      input.value = value;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    }, rate);
+    await page.run(settledNow);
+    const before = await page.run(() => videos[0].currentTime);
+    await page.key('Right');
+    await page.run(settledNow);
+    const moved = await page.run(() => videos[0].currentTime) - before;
+    assert.ok(Math.abs(moved - seconds) < 0.05, `${moved}s at ${rate}`);
+    await page.key('Left');
+    await page.run(settledNow);
+    assert.ok(Math.abs(await page.run(() => videos[0].currentTime) - before) < 0.05);
+  }
+});
+
+test('player: a double click on a picture setting resets it, full screen has the window buttons', { skip }, async () => {
+  const page = await openPlayer([fixture('cfr-30.mp4')]);
+  const at = (selector) => page.run((name) => {
+    const box = document.querySelector(name).getBoundingClientRect();
+    return { x: Math.round(box.x + box.width * 0.75), y: Math.round(box.y + box.height / 2), width: box.width };
+  }, selector);
+  const click = ({ x, y }, clickCount) => page.input(['mouseDown', 'mouseUp'].map((type) => ({ type, x, y, button: 'left', clickCount })));
+  await page.run(() => document.querySelector('[data-do=tone]').click());
+  const thumb = await at('[data-tone=brightness]');
+  const value = () => page.run(() => document.querySelector('[data-tone=brightness]').value);
+  await click(thumb, 1);
+  assert.ok(Number(await value()) > 30);
+  await click(thumb, 2);
+  await page.run(() => sleep(50));
+  assert.equal(await value(), '0');
+
+  assert.equal((await at('#window')).width, 0);
+  await page.key('f');
+  await page.run(() => until(() => document.fullscreenElement, 'full screen'));
+  assert.ok((await at('#window')).width > 100);
+  await click(await at('[data-do=windowed]'), 1);
+  await page.run(() => until(() => !document.fullscreenElement, 'the window'));
+});
+
 let longFile = null;
 function longVideo() {
   longFile ??= (async () => {

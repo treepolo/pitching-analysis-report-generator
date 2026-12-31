@@ -24,7 +24,7 @@ const TONES = [
 
 const KEYS = [
   ['空白鍵、點畫面', '播放／暫停'],
-  ['← →', '後退／前進 5 秒'],
+  ['← →', '後退／前進 5 秒（照目前的播放速度算）'],
   [', .', '上一幀／下一幀（按住連續）'],
   ['A D', '往回／往前 N 幀'],
   ['[ ]', '設定重播區段的起點／終點'],
@@ -36,7 +36,7 @@ const KEYS = [
 
 const panels = () => `
 <aside id="tone" class="panel" hidden aria-label="畫面調整"><h2>畫面調整</h2>${TONES.map(([name, label, min, max, step]) => (
-    `<label>${label}<output>0</output><input type="range" data-tone="${name}" min="${min}" max="${max}" step="${step}" value="0"></label>`)).join('')}
+    `<label>${label}<output>0</output><input type="range" data-tone="${name}" min="${min}" max="${max}" step="${step}" value="0" title="連點兩下還原"></label>`)).join('')}
 <button type="button" data-do="reset-tone">全部還原</button></aside>
 <aside id="keys" class="panel" hidden aria-label="快捷鍵"><h2>快捷鍵</h2><dl>${KEYS.map(([key, use]) => `<dt>${key}</dt><dd>${use}</dd>`).join('')}</dl></aside>
 <svg width="0" height="0" aria-hidden="true"><filter id="tone-curve" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB"><feComponentTransfer>${

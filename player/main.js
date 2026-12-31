@@ -118,6 +118,8 @@ function listen() {
     const files = filesIn(Array.isArray(paths) ? paths.map(String) : [], '/');
     if (files.length > 0) void show(files);
   });
+  handle('minimize', () => window.minimize());
+  handle('close', () => window.close());
   handle('alone', () => { if (videos.length > 1) void show([videos[0].file]); });
 }
 

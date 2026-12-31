@@ -33,3 +33,7 @@ button{font-family:var(--zh)}
 /* full screen: the controls lie over the picture and leave when nothing moves */
 :fullscreen .ctl{position:fixed;left:0;right:0;bottom:0;z-index:4;padding-top:10px;background:rgba(10,11,10,.8);transition:opacity .25s}
 :fullscreen .idle .ctl{opacity:0;pointer-events:none}:fullscreen .idle,:fullscreen .idle *{cursor:none}
+#window{display:none}:fullscreen #window{position:fixed;top:0;right:0;z-index:7;display:flex;background:rgba(10,11,10,.8);transition:opacity .25s}
+#window button{width:50px;height:38px;border:0;background:none;color:var(--ink);cursor:pointer}#window svg{width:16px;height:16px;fill:currentColor;fill-rule:evenodd}
+#window button:hover{background:#2b302b}#window [data-do=close]:hover{background:#c42b1c;color:#fff}
+:fullscreen .idle #window{opacity:0;pointer-events:none}

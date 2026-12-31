@@ -6,5 +6,7 @@ contextBridge.exposeInMainWorld('player', {
   // With "beside", the video is shown next to the one that is open.
   choose: (beside) => ipcRenderer.invoke('choose', Boolean(beside)),
   drop: (files) => ipcRenderer.invoke('drop', [...files].map((file) => webUtils.getPathForFile(file)).filter(Boolean)),
+  minimize: () => ipcRenderer.invoke('minimize'),
+  close: () => ipcRenderer.invoke('close'),
   alone: () => ipcRenderer.invoke('alone'),
 });

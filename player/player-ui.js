@@ -5,7 +5,7 @@
 (() => {
   const { player, playerTone, pitchingMediaFile } = window;
   const $ = (selector, within = document) => within.querySelector(selector);
-  const JUMP = 5; // seconds
+  const JUMP = 5; // seconds as they are watched, so more of the video when it runs faster
   const HIDE_AFTER = 2500;
   const stored = (key, fallback) => { const value = Number(localStorage.getItem(key) ?? fallback); return Number.isFinite(value) ? value : fallback; };
   const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
@@ -73,13 +73,16 @@
     requestAnimationFrame(look);
   }
 
-  function jump(seconds) {
+  const rateInput = $('[data-frame-rate-input]', controls);
+  function jump(watched) {
     if (toggle.disabled && !video.seeking) return;
-    note(seconds > 0 ? `前進 ${seconds} 秒` : `後退 ${-seconds} 秒`);
+    note(watched > 0 ? `前進 ${watched} 秒` : `後退 ${-watched} 秒`);
+    const seconds = watched * (Number(rateInput.value) || 1);
     const wasPlaying = isPlaying() || resuming;
     if (wasPlaying) placeSound(video.currentTime + seconds);
     if (isComparison) {
-      actions().step(Math.round(seconds * Math.max(clockOf(0).fps, clockOf(1).fps)));
+      const frames = Math.round(Math.abs(seconds) * Math.max(clockOf(0).fps, clockOf(1).fps));
+      actions().step(Math.sign(seconds) * Math.max(1, frames));
       if (wasPlaying) resume();
       return;
     }
@@ -241,12 +244,14 @@
     document.body.classList.remove('idle');
     clearTimeout(hiding);
     hiding = setTimeout(() => {
-      const isBusy = !isPlaying() || controls.matches(':hover, :focus-within') || document.querySelector('.panel:not([hidden])');
+      const isBusy = !isPlaying() || document.querySelector('.ctl:hover, #window:hover, .panel:not([hidden])') || isTyping(document.activeElement);
       if (document.fullscreenElement && !isBusy) document.body.classList.add('idle');
     }, HIDE_AFTER);
   }
   for (const name of ['pointermove', 'pointerdown', 'keydown', 'fullscreenchange']) document.addEventListener(name, wake);
   controls.addEventListener('pointerleave', wake);
+  // Windows' own buttons are not there in full screen.
+  document.body.insertAdjacentHTML('beforeend', `<div id="window">${button('minimize', '最小化', icon('M3 9h12v1.2H3z'))}${button('windowed', '回到視窗（Esc）', icon('M3 6h9v9H3zM4.2 7.2v6.6h6.6V7.2zM6 3h9v9h-2v-1.2h.8V4.2H7.2V5H6z'))}${button('close', '關閉', icon('M4 3.2 9 8.2l5-5 .8.8-5 5 5 5-.8.8-5-5-5 5-.8-.8 5-5-5-5z'))}</div>`);
   toggle.addEventListener('click', wake);
 
   // ----- buttons and keys ---------------------------------------------------
@@ -266,6 +271,9 @@
     beside: () => player.choose(true),
     alone: () => player.alone(),
     full,
+    windowed: full,
+    minimize: () => player.minimize(),
+    close: () => player.close(),
   };
   document.addEventListener('click', (event) => {
     deeds[event.target.closest('[data-do]')?.dataset.do]?.();
