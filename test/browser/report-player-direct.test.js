@@ -398,3 +398,17 @@ test('direct: when the decoder fails for good, the browser goes on from the same
   await page.close();
   assert.deepEqual([result.label, ...result.pictures], [4, 4]);
 });
+
+test('direct: a seek right after a change of speed is not lost', { skip }, async () => {
+  const page = await openReport(['cfr-30.mp4'], single());
+  const arrived = await page.run(async () => {
+    const [video] = report.videos;
+    await sleep(300); // at rest
+    const seeked = new Promise((resolve) => { video.addEventListener('seeked', () => resolve(true), { once: true }); });
+    video.playbackRate = 0.25;
+    video.currentTime = 1;
+    return Promise.race([seeked, sleep(1500)]);
+  });
+  await page.close();
+  assert.equal(arrived, true);
+});

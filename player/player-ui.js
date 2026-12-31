@@ -7,7 +7,6 @@
   const $ = (selector, within = document) => within.querySelector(selector);
   const JUMP = 5; // seconds as they are watched, so more of the video when it runs faster
   const HIDE_AFTER = 2500;
-  const stored = (key, fallback) => { const value = Number(localStorage.getItem(key) ?? fallback); return Number.isFinite(value) ? value : fallback; };
   const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 
   // ----- opening files ------------------------------------------------------
@@ -35,7 +34,13 @@
   const actions = () => block.__nativeFramePlayerActions;
   const isPlaying = () => toggle.getAttribute('aria-pressed') === 'true';
   const clockOf = (i) => sides[i].__nativeFramePlayerActions.clock();
+  // A moment is told by the video with more pictures: one of the other's lasts longer.
+  const lead = () => (isComparison && clockOf(1).fps > clockOf(0).fps ? 1 : 0);
+  const seekLead = (frame) => (isComparison ? actions().seekSideFrame(lead(), frame) : sides[0].__nativeFramePlayerActions.seek(frame));
+  const leadFrame = () => (isComparison ? sides[lead()].__nativeFramePlayerActions.visibleFrame() : sides[0].__nativeFramePlayerActions.currentFrame());
   block.dataset.frameSelected = 'true'; // for the player's own keys
+  const memory = window.playerMemory.createMemory(localStorage, document.body.dataset.ids.split(' '));
+  const known = memory.load();
 
   // ----- more controls ------------------------------------------------------
 
@@ -62,15 +67,19 @@
 
   // The reports' player stops for every move. Here it plays on after a jump.
   let resuming = false;
-  function resume() {
-    if (resuming) return;
-    resuming = true;
+  const settled = () => new Promise((resolve) => {
     const look = () => {
-      if (toggle.disabled || videos.some((each) => each.seeking)) { requestAnimationFrame(look); return; }
-      resuming = false;
-      if (!isPlaying()) actions().toggle();
+      if (toggle.disabled || videos.some((each) => each.seeking)) requestAnimationFrame(look);
+      else resolve();
     };
     requestAnimationFrame(look);
+  });
+  async function resume() {
+    if (resuming) return;
+    resuming = true;
+    await settled();
+    resuming = false;
+    if (!isPlaying()) actions().toggle();
   }
 
   const rateInput = $('[data-frame-rate-input]', controls);
@@ -83,7 +92,7 @@
     if (isComparison) {
       const frames = Math.round(Math.abs(seconds) * Math.max(clockOf(0).fps, clockOf(1).fps));
       actions().step(Math.sign(seconds) * Math.max(1, frames));
-      if (wasPlaying) resume();
+      if (wasPlaying) void resume();
       return;
     }
     const side = sides[0].__nativeFramePlayerActions;
@@ -92,27 +101,32 @@
     if (wasPlaying && !side.runtime.manual) video.currentTime = time;
     else {
       void side.seek(clockOf(0).indexAt(time));
-      if (wasPlaying) resume();
+      if (wasPlaying) void resume();
     }
   }
 
   const step = $('#step');
-  step.value = String(stored('step', 1));
+  step.value = String(known.step ?? 1);
   step.addEventListener('change', () => {
     step.value = String(clamp(Math.round(Number(step.value)) || 1, 1, 10000));
-    localStorage.setItem('step', step.value);
   });
   const walk = (direction) => actions().step(direction * (Math.round(Number(step.value)) || 1));
 
   // ----- repeating a part ---------------------------------------------------
 
   // For one video in its own frames, for two in the steps they share.
-  const part = { in: 0, out: 0 };
+  const part = { in: 0, out: 0, ...known.part };
   function showPart() {
     const mark = (name, isSet, title) => { $(`[data-do=${name}]`).classList.toggle('on', isSet); $(`[data-do=${name}]`).title = title; };
     mark('from', part.in > 0, part.in > 0 ? `從第 ${part.in + 1} 幀開始重播` : '從目前畫面開始重播（[）');
     mark('to', part.out > 0, part.out > 0 ? `重播到第 ${part.out + 1} 幀` : '重播到目前畫面（]）');
     $('[data-do=whole]').disabled = part.in === 0 && part.out === 0;
+  }
+  function applyPart() {
+    if (isComparison) {
+      block.dataset.commonSegmentIn = String(part.in);
+      block.dataset.commonSegmentOut = String(part.out);
+    } else Object.assign(sides[0].__nativeFramePlayerActions.segment, part);
   }
   function setPart(edge) {
     if (toggle.disabled) return;
@@ -124,25 +138,28 @@
     else { part.in = 0; part.out = 0; }
     if (isComparison) {
       const wasPlaying = isPlaying();
-      const frame = sides[0].__nativeFramePlayerActions.visibleFrame();
-      block.dataset.commonSegmentIn = String(part.in);
-      block.dataset.commonSegmentOut = String(part.out);
-      void actions().seekSideFrame(0, frame);
-      if (wasPlaying) resume();
-    } else Object.assign(side.segment, part);
+      const frame = leadFrame();
+      applyPart();
+      void seekLead(frame);
+      if (wasPlaying) void resume();
+    } else applyPart();
     if (edge !== 'whole' && !$('[data-frame-loop]', controls).checked) $('[data-frame-loop]', controls).click();
     note(edge === 'from' ? '設為起點' : edge === 'to' ? '設為終點' : '重播整支');
     showPart();
   }
+  applyPart();
   showPart();
 
   const loop = $('[data-frame-loop]', controls);
-  if (stored('loop', 1) === 0) loop.click();
-  loop.addEventListener('change', () => localStorage.setItem('loop', loop.checked ? '1' : '0'));
+  if (known.loop === false) {
+    loop.checked = false; // a click does nothing while the video is loading
+    loop.dispatchEvent(new Event('change', { bubbles: true }));
+  }
 
   // ----- two videos ---------------------------------------------------------
 
   if (isComparison) {
+    if (known.sync) [block.dataset.syncLeftFrame, block.dataset.syncRightFrame] = known.sync.map(String);
     sides.forEach((side, i) => {
       const name = $('h3', side);
       name.insertAdjacentHTML('beforeend', `<span class="shift">對齊 ${button('earlier', '這支退一幀（按住 Shift 退 10 幀）', '◀')}${button('later', '這支進一幀（按住 Shift 進 10 幀）', '▶')}</span>`);
@@ -155,7 +172,7 @@
         if (part.in > 0 || part.out > 0) setPart('whole');
         actions().stop();
         [block.dataset.syncLeftFrame, block.dataset.syncRightFrame] = frames.map(String);
-        await actions().seekSideFrame(0, frames[0]);
+        await seekLead(frames[lead()]);
       });
     });
   }
@@ -166,16 +183,14 @@
   // of its own that follows the video's clock.
   let sound = null;
   const volume = $('#volume');
-  let isMuted = localStorage.getItem('muted') === '1';
-  volume.value = String(stored('volume', 80));
+  let isMuted = known.muted === true;
+  volume.value = String(known.volume ?? 80);
   function showVolume() {
     const level = isMuted ? 0 : (Number(volume.value) / 100) ** 2; // as the ear hears it
     videos.forEach((each, i) => { each.volume = i === 0 && !sound ? level : 0; });
     if (sound) sound.volume = level;
     volume.style.setProperty('--p', `${isMuted ? 0 : volume.value}%`);
     $('[data-do=mute]').classList.toggle('off', isMuted || volume.value === '0');
-    localStorage.setItem('volume', volume.value);
-    localStorage.setItem('muted', isMuted ? '1' : '0');
   }
   const setVolume = (value) => { volume.value = String(clamp(value, 0, 100)); isMuted = false; showVolume(); note(`音量 ${volume.value}`); };
   const mute = () => { isMuted = !isMuted; showVolume(); note(isMuted ? '靜音' : `音量 ${volume.value}`); };
@@ -216,9 +231,9 @@
 
   const tones = [...document.querySelectorAll('[data-tone]')];
   const neutral = () => tones.every((input) => Number(input.value) === 0);
+  const toneValues = () => Object.fromEntries(tones.map((input) => [input.dataset.tone, Number(input.value)]));
   function showTone() {
-    const values = Object.fromEntries(tones.map((input) => [input.dataset.tone, Number(input.value)]));
-    const table = playerTone.toneCurve(values).map((value) => value.toFixed(4)).join(' ');
+    const table = playerTone.toneCurve(toneValues()).map((value) => value.toFixed(4)).join(' ');
     document.querySelectorAll('#tone-curve feComponentTransfer > *').forEach((channel) => channel.setAttribute('tableValues', table));
     document.body.classList.toggle('toned', !neutral());
     $('[data-do=tone]').classList.toggle('on', !neutral());
@@ -226,11 +241,9 @@
       input.previousElementSibling.textContent = `${input.value > 0 ? '+' : ''}${input.value}`;
       input.style.setProperty('--p', `${(input.value - input.min) / (input.max - input.min) * 100}%`);
     }
-    sessionStorage.setItem('tone', JSON.stringify(values)); // for the next video, until the program is closed
   }
-  const earlier = JSON.parse(sessionStorage.getItem('tone') ?? '{}');
   for (const input of tones) {
-    input.value = String(earlier[input.dataset.tone] ?? 0);
+    input.value = String(known.tone?.[input.dataset.tone] ?? 0);
     input.addEventListener('input', showTone);
   }
   showTone();
@@ -342,6 +355,27 @@
   })).then(() => {
     startSound();
     showVolume();
-    resume();
+    return settled();
+  }).then(async () => {
+    if (known.rate) {
+      rateInput.value = String(known.rate);
+      for (const type of ['input', 'change']) rateInput.dispatchEvent(new Event(type, { bubbles: true }));
+    }
+    // One that was watched to its end begins again.
+    if (known.frame > 0 && known.frame < clockOf(lead()).count - 1) await seekLead(known.frame);
+    void resume();
+    const remember = () => memory.save({
+      tone: toneValues(),
+      rate: Number(rateInput.value) || 1,
+      loop: loop.checked,
+      volume: Number(volume.value),
+      muted: isMuted,
+      step: Number(step.value) || 1,
+      part,
+      frame: leadFrame(),
+      ...(isComparison ? { sync: [Number(block.dataset.syncLeftFrame), Number(block.dataset.syncRightFrame)] } : {}),
+    });
+    setInterval(remember, 1000);
+    window.addEventListener('pagehide', remember);
   });
 })();

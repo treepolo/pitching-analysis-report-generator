@@ -93,7 +93,14 @@ async function startElectron(root, environment = {}, files = []) {
     openPlayer: async () => pageFor(await call('openPlayer')),
     openGenerator: async () => pageFor(await call('openGenerator')),
     revealed: () => call('revealed'),
+    // Resolves when the program has ended by itself.
+    closed: (close) => new Promise((resolve) => {
+      child.removeAllListeners('exit');
+      child.on('exit', resolve);
+      close().catch(() => {});
+    }),
     stop: () => new Promise((resolve) => {
+      if (child.exitCode !== null) { resolve(); return; }
       child.removeAllListeners('exit');
       child.on('exit', resolve);
       child.kill();

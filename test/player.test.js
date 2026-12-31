@@ -6,6 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 const { build } = require('../player/setup');
+const { createMemory } = require('../player/memory');
 const { toneCurve } = require('../player/tone');
 const { EXTENSIONS, registryFile, removalFile } = require('../player/windows');
 
@@ -54,4 +55,38 @@ test('the installed folder holds the program, and installing again renews it', (
   assert.equal(fs.existsSync(path.join(app, 'player', 'old.js')), false);
   assert.ok(fs.existsSync(path.join(app, JSON.parse(fs.readFileSync(path.join(app, 'package.json'), 'utf8')).main)));
   assert.ok(fs.existsSync(path.join(app, 'src', 'export', 'direct-video.js')));
+});
+
+function fakeStorage(room = Infinity) {
+  const items = new Map();
+  return {
+    items,
+    get length() { return items.size; },
+    key: (i) => [...items.keys()][i],
+    getItem: (name) => items.get(name) ?? null,
+    removeItem: (name) => items.delete(name),
+    setItem(name, value) {
+      if (!items.has(name) && items.size >= room) throw new Error('QuotaExceededError');
+      items.set(name, value);
+    },
+  };
+}
+
+test('a first comparison takes over the picture and the sound of the left video, not its place', () => {
+  const storage = fakeStorage();
+  createMemory(storage, ['a']).save({ volume: 30, tone: { brightness: 5 }, frame: 90, part: { in: 3, out: 9 } });
+  assert.deepEqual(createMemory(storage, ['a', 'b']).load(), { tone: { brightness: 5 }, volume: 30 });
+  assert.deepEqual(createMemory(storage, ['b', 'a']).load(), {});
+  createMemory(storage, ['a', 'b']).save({ volume: 60 });
+  assert.equal(createMemory(storage, ['a', 'b']).load().volume, 60);
+  assert.equal(createMemory(storage, ['a']).load().volume, 30);
+});
+
+test('when the storage is full the videos not seen for longest are forgotten, and broken records do no harm', () => {
+  const storage = fakeStorage(20);
+  for (let i = 0; i < 25; i += 1) createMemory(storage, [`v${i}`], () => i).save({ volume: i });
+  assert.deepEqual(createMemory(storage, ['v24']).load(), { volume: 24, at: 24 });
+  assert.deepEqual(createMemory(storage, ['v0']).load(), {});
+  storage.items.set('video:x', '{');
+  assert.deepEqual(createMemory(storage, ['x']).load(), {});
 });

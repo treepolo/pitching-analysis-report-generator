@@ -69,8 +69,8 @@ function renderPage(videos) {
 <meta http-equiv="Content-Security-Policy" content="${POLICY}">
 <title>${escapeHtml(names ? `${names} - ${APP_NAME}` : APP_NAME)}</title>
 <link rel="stylesheet" href="/shared.css"><link rel="stylesheet" href="/player.css"></head>
-<body>${body}<div id="note" role="status" hidden></div>
-${videos.length > 0 ? '<script src="/core.js"></script><script src="/media-file.js"></script><script src="/slider-reset.js"></script><script src="/tone.js"></script>' : ''}<script src="/player-ui.js"></script></body></html>`;
+<body data-ids="${videos.map(({ id }) => id).join(' ')}">${body}<div id="note" role="status" hidden></div>
+${videos.length > 0 ? '<script src="/core.js"></script><script src="/media-file.js"></script><script src="/slider-reset.js"></script><script src="/memory.js"></script><script src="/tone.js"></script>' : ''}<script src="/player-ui.js"></script></body></html>`;
 }
 
 const file = (type, ...parts) => ({ type, body: () => fs.readFileSync(path.join(...parts)) });
@@ -80,6 +80,7 @@ const PARTS = Object.freeze({
   '/core.js': { type: SCRIPT, body: () => `${renderDirectVideoScript('video[data-player-video]')}\n${renderNativeFramePlayerScript()}` },
   '/media-file.js': file(SCRIPT, SOURCE, 'media-file.js'),
   '/slider-reset.js': file(SCRIPT, SOURCE, 'slider-reset.js'),
+  '/memory.js': file(SCRIPT, __dirname, 'memory.js'),
   '/tone.js': file(SCRIPT, __dirname, 'tone.js'),
   '/player-ui.js': file(SCRIPT, __dirname, 'player-ui.js'),
   '/shared.css': file(STYLE, DESIGN, 'shared.css'),

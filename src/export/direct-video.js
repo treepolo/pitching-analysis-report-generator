@@ -974,6 +974,8 @@ function directVideoFactory() {
         this.pumping = false;
         if (this.active) this.restLater();
         if (this.failAfterPump) { this.failAfterPump = false; this.fail(); }
+        // Asked for after its last look at the work, while it still counted as busy.
+        else if (this.active && this.job() !== null) this.run();
       });
     }
 

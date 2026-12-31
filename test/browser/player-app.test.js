@@ -14,9 +14,8 @@ test.after(async () => {
   await Promise.all(roots.map((root) => fs.rm(root, { recursive: true, force: true, maxRetries: 10 })));
 });
 
-async function openPlayer(files) {
-  const root = await createTestTemp('browser-player-');
-  roots.push(root);
+async function openPlayer(files, root = null) {
+  if (!root) roots.push(root = await createTestTemp('browser-player-'));
   const electron = await startElectron(root, { TEST_PLAYER: '1' }, files);
   started.push(electron);
   const page = await electron.openPlayer();
@@ -36,7 +35,7 @@ async function openPlayer(files) {
     });
     await until(playing, 'playback to start by itself');
   });
-  return { ...page, key };
+  return { ...page, key, root, quit: () => electron.closed(() => page.run(() => { void window.player.close(); })) };
 }
 const needsFfmpeg = skip || (spawnSync('ffmpeg', ['-version']).status !== 0 && 'ffmpeg is not installed: jumps and sound are NOT tested');
 const fixture = (name) => path.join(FIXTURES, name);
@@ -68,7 +67,7 @@ test('player: a video starts by itself, and every key does its part', { skip }, 
   const volume = await page.run(() => document.querySelector('#volume').value);
   await page.key('Up');
   await page.key('m');
-  assert.deepEqual(await page.run(() => [document.querySelector('#volume').value, localStorage.getItem('muted')]), [String(Number(volume) + 5), '1']);
+  assert.deepEqual(await page.run(() => [document.querySelector('#volume').value, document.querySelector('[data-do=mute]').classList.contains('off')]), [String(Number(volume) + 5), true]);
   await page.key('f');
   await page.run(() => until(() => document.fullscreenElement, 'full screen'));
   await page.key('f');
@@ -248,6 +247,71 @@ test('player: a double click on a picture setting resets it, full screen has the
   assert.ok((await at('#window')).width > 100);
   await click(await at('[data-do=windowed]'), 1);
   await page.run(() => until(() => !document.fullscreenElement, 'the window'));
+});
+
+test('player: each video keeps its own settings, also renamed and after a restart', { skip }, async () => {
+  const root = await createTestTemp('browser-player-');
+  roots.push(root);
+  const [one, renamed] = ['one.mp4', 'renamed.mp4'].map((name) => path.join(root, name));
+  await fs.copyFile(fixture('cfr-30.mp4'), one);
+  const settings = () => {
+    const value = (selector) => document.querySelector(selector).value;
+    return {
+      brightness: value('[data-tone=brightness]'), rate: value('[data-frame-rate-input]'), loop: document.querySelector('[data-frame-loop]').checked,
+      volume: value('#volume'), muted: document.querySelector('[data-do=mute]').classList.contains('off'), step: value('#step'),
+      part: [...document.querySelectorAll('[data-do=from], [data-do=to]')].map((button) => button.classList.contains('on')),
+    };
+  };
+  const first = await openPlayer([one], root);
+  const untouched = await first.run(settings);
+  await first.key('Space');
+  await first.key('Left');
+  await first.run(settledNow);
+  await first.run(() => {
+    for (const [selector, value] of [['[data-tone=brightness]', '40'], ['[data-frame-rate-input]', '0.0156'], ['#volume', '35'], ['#step', '6']]) {
+      const input = document.querySelector(selector);
+      input.value = value;
+      for (const type of ['input', 'change']) input.dispatchEvent(new Event(type, { bubbles: true }));
+    }
+  });
+  await first.key('d');
+  await first.run(settledNow);
+  await first.key('[');
+  await first.key('d');
+  await first.key('m');
+  await first.run(settledNow);
+  await first.run(async () => { document.querySelector('[data-frame-loop]').click(); });
+  const changed = await first.run(settings);
+  assert.deepEqual(changed, { brightness: '40', rate: '0.0156', loop: false, volume: '35', muted: true, step: '6', part: [true, false] });
+  await first.quit();
+
+  await fs.rename(one, renamed);
+  const second = await openPlayer([renamed], root);
+  assert.deepEqual(await second.run(settings), changed);
+  const { label } = await second.run(shownNow);
+  assert.ok(label >= 12 && label <= 14, `goes on at ${label}`);
+  await second.quit();
+
+  const other = await openPlayer([fixture('cfr-240.mp4')], root);
+  assert.deepEqual(await other.run(settings), untouched);
+});
+
+test('player: two compared videos keep how they are lined up', { skip }, async () => {
+  const files = [fixture('cfr-30.mp4'), fixture('cfr-240.mp4')];
+  const first = await openPlayer(files);
+  await first.key('Space');
+  await first.key('Left');
+  await first.run(settledNow);
+  await first.run(async () => {
+    for (let i = 0; i < 3; i += 1) { document.querySelectorAll('[data-do=later]')[1].click(); await sleep(50); await settled(); }
+  });
+  const { pictures } = await first.run(shownNow);
+  assert.equal(pictures[1], 3);
+  await first.quit();
+  const second = await openPlayer(files, first.root);
+  await second.key('Space');
+  await second.key('Left');
+  assert.deepEqual((await second.run(settledNow)).pictures, pictures);
 });
 
 let longFile = null;

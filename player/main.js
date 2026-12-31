@@ -1,6 +1,7 @@
 'use strict';
 
 const { app, BrowserWindow, dialog, ipcMain, Menu, protocol, shell } = require('electron');
+const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { readVideoTiming } = require('../src/media/video-timing');
@@ -18,12 +19,29 @@ app.setName(APP_NAME);
 app.setAppUserModelId(APP_ID);
 
 let window = null;
-let videos = []; // { file, name, url, size, timing }
+let videos = []; // { file, name, url, size, id, timing }
 let opened = 0;
 
 const filesIn = (args, folder) => args.filter((arg) => !arg.startsWith('-'))
   .map((arg) => path.resolve(folder, arg))
   .filter((file) => fs.statSync(file, { throwIfNoEntry: false })?.isFile());
+
+// Known by what is in it, so that it may be renamed and moved.
+const SAMPLE = 1 << 16;
+async function identify(file) {
+  const handle = await fs.promises.open(file);
+  try {
+    const { size } = await handle.stat();
+    const hash = createHash('sha256').update(String(size));
+    for (const at of [0, Math.floor(size / 2), Math.max(0, size - SAMPLE)]) {
+      const { buffer, bytesRead } = await handle.read(Buffer.alloc(SAMPLE), 0, SAMPLE, at);
+      hash.update(buffer.subarray(0, bytesRead));
+    }
+    return { size, id: hash.digest('base64url').slice(0, 22) };
+  } finally {
+    await handle.close();
+  }
+}
 
 async function show(files) {
   opened += 1;
@@ -32,7 +50,7 @@ async function show(files) {
     file,
     name: path.basename(file),
     url: `media/${turn}/${i}`,
-    size: (await fs.promises.stat(file)).size,
+    ...await identify(file),
     timing: await readVideoTiming(file).catch(() => null),
   })));
   if (turn !== opened || !window) return; // another one was opened meanwhile
@@ -96,6 +114,9 @@ function createWindow() {
   });
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', (event) => event.preventDefault());
+  // What is remembered about the videos reaches the disk also if Windows ends abruptly.
+  const keeping = setInterval(() => window.webContents.session.flushStorageData(), 5000);
+  window.on('closed', () => clearInterval(keeping));
   window.on('closed', () => { window = null; });
 }
 
