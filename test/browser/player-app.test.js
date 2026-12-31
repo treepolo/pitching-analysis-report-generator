@@ -367,6 +367,121 @@ test('player: F8 measures the open video and copies the result', { skip: needsFf
   assert.doesNotMatch(text, /mp4|有聲音/u);
 });
 
+// The slow motion of an iPhone: HEVC in which the first pictures shown of a part
+// build on the part before. Only graphics cards decode that here, so this stands
+// in for one, with the rules of HEVC for where decoding may begin.
+function hevcDecoder(frameOf) {
+  const canvas = new OffscreenCanvas(160, 120);
+  canvas.getContext('2d').fillRect(0, 0, 160, 120);
+  globalThis.VideoDecoder = class {
+    static isConfigSupported(config) { return Promise.resolve({ supported: config.hardwareAcceleration !== 'prefer-software' }); }
+
+    constructor({ output, error }) { Object.assign(this, { output, error, state: 'unconfigured', work: Promise.resolve(), decodeQueueSize: 0, held: [], last: null, began: null }); }
+
+    configure() { this.state = 'configured'; }
+
+    close() { this.state = 'closed'; }
+
+    decode(chunk) {
+      const data = new Uint8Array(chunk.byteLength);
+      chunk.copyTo(data);
+      let at = 0;
+      const typeAt = () => (data[at + 4] >> 1) & 63;
+      while (typeAt() >= 32) at += 4 + new DataView(data.buffer).getUint32(at);
+      this.decodeQueueSize += 1;
+      this.work = this.work.then(() => new Promise((resolve) => { setTimeout(resolve); })).then(() => {
+        this.decodeQueueSize -= 1;
+        this.ondequeue?.();
+        if (this.state !== 'closed') this.take(chunk.timestamp / 1000, chunk.type === 'key', [8, 9].includes(typeAt()));
+      });
+    }
+
+    take(position, isKey, leads) {
+      const { last } = this;
+      this.last = position;
+      if (isKey) { this.key = position; this.began ??= position; } else if (leads && this.began === this.key) return; // what it builds on was not decoded: left out
+      else if (last !== position - 1 && !(last === this.key && !leads && position === last + 4)) { this.state = 'closed'; this.error(new Error('builds on a picture that is not there')); return; }
+      this.held.push(position);
+      if (this.held.length > 5) this.show();
+    }
+
+    show() {
+      const next = this.held.sort((a, b) => frameOf[a] - frameOf[b]).shift();
+      this.output(new VideoFrame(canvas, { timestamp: next * 1000 }));
+    }
+
+    flush() {
+      this.work = this.work.then(() => {
+        while (this.state !== 'closed' && this.held.length > 0) this.show();
+        this.began = null;
+      });
+      return this.work;
+    }
+  };
+}
+
+test('player: slow motion whose parts begin with pictures of the part before is dragged and played directly', { skip }, async () => {
+  const page = await openPlayer([fixture('cfr-30.mp4')]);
+  await page.key('Space');
+  const data = (await fs.readFile(fixture('open-groups-240.mp4'))).toString('base64');
+  const order = await page.run(async (bytes) => {
+    globalThis.file = new Blob([Uint8Array.from(atob(bytes), (letter) => letter.charCodeAt(0))]);
+    await new Promise((resolve) => { document.head.append(Object.assign(document.createElement('script'), { src: '/direct-video.js', onload: resolve })); });
+    globalThis.table = await pitchingDirectVideo.readFrameTable(file);
+    return table.samples.map(({ frame }) => frame);
+  }, data);
+  await page.run(hevcDecoder, order);
+  const seen = await page.run(async () => {
+    // By itself: the page keeps its own video within that one's length.
+    const video = document.createElement('video');
+    document.body.prepend(video);
+    pitchingDirectVideo.takeOver([video]);
+    const { frames, groups } = table;
+    await video.attachDirectVideo(file);
+    let shown = -1;
+    let pictures = 0;
+    const note = (_now, { mediaTime }) => { shown = Math.round(mediaTime * 240); pictures += 1; video.requestVideoFrameCallback(note); };
+    video.requestVideoFrameCallback(note);
+    const arrive = async (frame) => {
+      for (let i = 0; i < 150 && !(shown === frame && !video.seeking); i += 1) await sleep(20);
+      return shown;
+    };
+    // To the beginning of each part, and to the pictures just before it.
+    const wrong = [];
+    for (const [key] of groups.slice(1)) {
+      for (const frame of [key.frame, key.frame - 1, key.frame - 3, key.frame - 4, key.frame + 9]) {
+        video.currentTime = frames[frame].time + 0.0005;
+        const got = await arrive(frame);
+        if (got !== frame) wrong.push([frame, got]);
+      }
+    }
+    pictures = 0;
+    for (let i = 0; i <= 120; i += 1) {
+      const place = 0.5 - 0.45 * Math.cos(i / 120 * 4 * Math.PI);
+      video.currentTime = frames[Math.round(place * (frames.length - 1))].time + 0.0005;
+      await new Promise(requestAnimationFrame);
+    }
+    const dragged = pictures;
+    const rest = await arrive(Math.round(0.05 * (frames.length - 1)));
+    video.currentTime = frames[groups[2][0].frame - 40].time + 0.0005;
+    await arrive(groups[2][0].frame - 40);
+    const run = [];
+    const follow = (_now, { mediaTime }) => { run.push(Math.round(mediaTime * 240)); video.requestVideoFrameCallback(follow); };
+    video.requestVideoFrameCallback(follow);
+    video.playbackRate = 0.25;
+    await video.play();
+    await sleep(1200);
+    video.pause();
+    const leaps = run.slice(1).map((frame, i) => frame - run[i]);
+    return { direct: video.directVideo, problem: video.directVideoProblem, leads: groups[2].filter(({ frame }) => frame < groups[2][0].frame).length, wrong, dragged, rest, played: [run[0], run.at(-1)], key: groups[2][0].frame, most: Math.max(...leaps) };
+  });
+  assert.equal(seen.leads, 3);
+  assert.deepEqual([seen.direct, seen.problem, seen.wrong], [true, '', []], JSON.stringify(seen));
+  assert.ok(seen.dragged >= 25, `${seen.dragged} pictures`);
+  assert.equal(seen.rest, 72);
+  assert.ok(seen.played[1] > seen.key + 5 && seen.most <= 6, JSON.stringify(seen));
+});
+
 let longFile = null;
 function longVideo() {
   longFile ??= (async () => {

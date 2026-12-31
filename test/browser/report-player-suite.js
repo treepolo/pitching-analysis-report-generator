@@ -440,8 +440,10 @@ for (const [name, files, blocks, options] of [
     const after = () => page.run(async () => {
       await report.settled();
       await sleep(250);
-      const button = report.shell.querySelector('[data-frame-action="toggle"]').getAttribute('aria-pressed') === 'true';
-      return { label: report.label(), total: report.total(), playing: report.playing(), button };
+      const isPressed = () => report.shell.querySelector('[data-frame-action="toggle"]').getAttribute('aria-pressed') === 'true';
+      // The browser's own player may take a second to go on from where it already is.
+      await until(() => report.playing() === isPressed(), 'the video to do what the button says');
+      return { label: report.label(), total: report.total(), playing: report.playing(), button: isPressed() };
     });
     const play = () => page.run(async () => { if (!report.playing()) report.click('toggle'); await until(report.playing, 'playback'); await sleep(100); });
     // Slow, so that the place it goes on from can still be told.

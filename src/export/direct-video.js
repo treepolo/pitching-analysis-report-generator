@@ -170,7 +170,11 @@ function directVideoFactory() {
       if (sample.key || groups.length === 0) groups.push([]);
       sample.position = position;
       sample.group = groups.length - 1;
-      groups[groups.length - 1].push(sample);
+      const group = groups[groups.length - 1];
+      group.push(sample);
+      // Shown before the whole picture that begins its group: it may build on the
+      // group before, and then it comes out only if that was decoded, too.
+      sample.leads = groups.length > 1 && sample.ticks < group[0].ticks;
     });
     if (!samples[0].key) throw new Error('does not start with a whole picture');
     return {
@@ -350,6 +354,7 @@ function directVideoFactory() {
         misses: 0,
         reached: -1, // the last frame that came out since decoding (re)started
         next: null, // the next sample to decode; null: start at a whole picture
+        begun: -1, // the whole picture where decoding began
         decoder: null,
         pumping: false,
       });
@@ -673,7 +678,7 @@ function directVideoFactory() {
       awake.push(this);
       const decoder = new VideoDecoder({
         output: (picture) => { if (this.decoder === decoder) this.receive(picture); else picture.close(); },
-        error: () => { if (this.decoder === decoder) this.fail(); },
+        error: (error) => { if (this.decoder === decoder) this.fail(error); },
       });
       // Without optimizeForLatency: it costs a quarter to half of the speed.
       decoder.configure(this.table.config);
@@ -700,7 +705,7 @@ function directVideoFactory() {
     }
 
     // Browsers may take an idle decoder away, so try again before giving up.
-    fail() {
+    fail(error) {
       this.sleep();
       this.failures += 1;
       if (this.failures < 3) { this.run(); return; }
@@ -708,6 +713,7 @@ function directVideoFactory() {
       const time = this.clock ? this.time() : position;
       const { rate, settle } = this;
       this.leave();
+      video.directVideoProblem = error?.message || String(error);
       video.addEventListener('loadedmetadata', () => {
         for (const id of this.callbacks.keys()) this.requestNative?.(id);
         video.playbackRate = Math.min(16, Math.max(0.0625, rate));
@@ -794,7 +800,7 @@ function directVideoFactory() {
     gap() {
       const { frames, groups, samples } = this.table;
       const lacks = (group, from = 0) => groups[group].some(
-        ({ position, frame }) => position >= from && frame >= 0 && this.isMissing(frame),
+        ({ position, frame, leads }) => position >= from && frame >= 0 && !leads && this.isMissing(frame),
       );
       const time = this.clockTime();
       const here = frames[this.frameAt(time)].sample.group;
@@ -981,6 +987,7 @@ function directVideoFactory() {
     // Whether decoding on from here gets to that frame.
     isAhead(sample) {
       return this.expected.has(sample) || (this.next !== null && sample.position >= this.next
+        && !(sample.leads && this.begun === this.table.groups[sample.group][0].position)
         && sample.group <= (this.table.samples[this.next]?.group ?? 0) + 1);
     }
 
@@ -999,10 +1006,10 @@ function directVideoFactory() {
     run() {
       if (this.pumping || !this.active) { this.wake?.(); return; }
       this.pumping = true;
-      void this.pump().catch(() => { if (this.active) this.failAfterPump = true; }).finally(() => {
+      void this.pump().catch((error) => { if (this.active) { this.failAfterPump = true; this.reason = error; } }).finally(() => {
         this.pumping = false;
         if (this.active) this.restLater();
-        if (this.failAfterPump) { this.failAfterPump = false; this.fail(); }
+        if (this.failAfterPump) { this.failAfterPump = false; this.fail(this.reason); }
         // Asked for after its last look at the work, while it still counted as busy.
         else if (this.active && this.job() !== null) this.run();
       });
@@ -1029,7 +1036,7 @@ function directVideoFactory() {
         }
         try {
           const goal = job.frame === undefined ? null : this.table.frames[job.frame].sample;
-          const group = goal ? goal.group : job.group;
+          const group = goal ? goal.group - (goal.leads ? 1 : 0) : job.group;
           const isGoalAhead = () => (job.alone ? this.next === goal.position : this.isAhead(goal));
           const onTheWay = goal
             ? isGoalAhead()
@@ -1037,17 +1044,19 @@ function directVideoFactory() {
           if (!onTheWay) {
             // Running on into a later H.264 group needs no pause: it starts afresh.
             // So does any whole picture when nothing that builds on it is decoded.
-            const startsAfresh = job.alone || ((this.clock || this.strained) && this.table.config.codec.startsWith('avc1'));
+            const startsAfresh = (job.alone && job.glance === undefined) || ((this.clock || this.strained || job.alone) && this.table.config.codec.startsWith('avc1'));
             const runsOn = this.next !== null && startsAfresh && groups[group][0].position > this.next;
             if (this.next !== null && !runsOn) await this.finishDecoding();
             if (this.decoder !== decoder) continue;
             if (!runsOn) this.release();
             this.next = groups[group][0].position;
+            this.begun = this.next;
             this.reached = -1;
             continue; // the wish may have changed meanwhile
           }
           if (this.next >= samples.length) { await this.finishDecoding(); continue; }
           const sample = samples[this.next];
+          if (sample.leads && this.begun === groups[sample.group][0].position) { this.next += 1; continue; }
           if (this.loadedGroup !== sample.group && !(job.glance !== undefined && this.loaded && this.loadedFrom === sample.at)) {
             const members = job.glance === undefined ? groups[sample.group] : [sample];
             const from = Math.min(...members.map(({ at }) => at));
